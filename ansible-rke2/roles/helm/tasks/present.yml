@@ -1,0 +1,91 @@
+---
+- name: Ensure Helm dependencies are present
+  ansible.builtin.dnf:
+    name:
+      - tar
+      - gzip
+    state: present
+
+- name: Get latest Helm release from GitHub
+  ansible.builtin.uri:
+    url: "{{ helm_release_url }}"
+    return_content: true
+  register: helm_release
+  run_once: true
+
+- name: Set Helm version and archive
+  ansible.builtin.set_fact:
+    helm_version: "{{ helm_release.json.tag_name }}"
+    helm_archive: "helm-{{ helm_release.json.tag_name }}-{{ helm_arch }}.tar.gz"
+
+- name: Ensure required system packages are present
+  ansible.builtin.dnf:
+    name:
+      - jq
+      - coreutils
+      - kernel-modules-extra
+      - kernel-core
+      - kernel-modules
+      - kmod-hfsplus
+      - hfsplus-tools
+      - curl
+    state: present
+
+- name: Check installed Helm version
+  ansible.builtin.command:
+    cmd: "{{ helm_install_path }} version --short"
+  register: installed_helm
+  changed_when: false
+  failed_when: false
+
+- name: Install or update Helm
+  when: >
+    installed_helm.rc != 0 or
+    installed_helm.stdout.split('+')[0] != helm_version
+  block:
+    - name: Create temporary directory
+      ansible.builtin.tempfile:
+        state: directory
+        suffix: helm
+      register: tmp_dir
+
+    - name: Download Helm tarball
+      ansible.builtin.get_url:
+        url: "{{ helm_base_url }}/{{ helm_archive }}"
+        dest: "{{ tmp_dir.path }}/{{ helm_archive }}"
+        checksum: "sha256:{{ helm_base_url }}/{{ helm_archive }}.sha256sum"
+        mode: '0644'
+
+    - name: Extract Helm
+      ansible.builtin.unarchive:
+        src: "{{ tmp_dir.path }}/{{ helm_archive }}"
+        dest: "{{ tmp_dir.path }}"
+        remote_src: true
+
+    - name: Install Helm binary
+      ansible.builtin.copy:
+        src: "{{ tmp_dir.path }}/{{ helm_arch }}/helm"
+        dest: "{{ helm_install_path }}"
+        mode: '0755'
+        owner: root
+        group: root
+        remote_src: true
+
+  always:
+    - name: Clean up temporary directory
+      ansible.builtin.file:
+        path: "{{ tmp_dir.path }}"
+        state: absent
+      when:
+        - tmp_dir is defined
+        - tmp_dir.path is defined
+
+- name: Verify Helm installation
+  ansible.builtin.command:
+    cmd: "{{ helm_install_path }} version --short"
+  register: helm_version_output
+  changed_when: false
+
+- name: Show installed Helm version
+  ansible.builtin.debug:
+    var: helm_version_output.stdout

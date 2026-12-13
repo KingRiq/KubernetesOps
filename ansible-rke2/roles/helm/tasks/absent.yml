@@ -1,0 +1,17 @@
+---
+- name: Remove Helm binary
+  ansible.builtin.file:
+    path: "{{ helm_install_path }}"
+    state: absent
+
+- name: Verify Helm binary was removed
+  ansible.builtin.stat:
+    path: "{{ helm_install_path }}"
+  register: helm_binary
+
+- name: Confirm Helm removal
+  ansible.builtin.assert:
+    that:
+      - not helm_binary.stat.exists
+    fail_msg: "Helm binary removal failed"
+    success_msg: "Helm binary successfully removed"
