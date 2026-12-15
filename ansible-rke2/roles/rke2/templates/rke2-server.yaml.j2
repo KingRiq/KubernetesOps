@@ -1,6 +1,4 @@
-{% if inventory_hostname == groups['control'][0] %}
-cluster-init: true
-{% else %}
+{% if inventory_hostname != groups['control'][0] %}
 server: "https://{{ kube_vip_address }}:9345"
 token: {{ rke2_token }}
 {% endif %}
@@ -24,15 +22,6 @@ disable:
   - rke2-traefik
 
 ingress-controller: none
-
-kube-apiserver-arg:
-  - "default-not-ready-toleration-seconds=10"
-  - "default-unreachable-toleration-seconds=10"
-
-kube-controller-manager-arg:
-  - "node-monitor-grace-period=50s"
-  - "node-monitor-period=2s"
-  - "node-eviction-rate=1"
 
 kubelet-arg:
   - "system-reserved=cpu=500m,memory=1Gi"
