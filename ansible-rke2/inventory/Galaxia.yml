@@ -110,6 +110,21 @@ all:
         ip: 192.168.0.107
         gateway: 192.168.0.1
         dns: 192.168.0.1
+    helios:
+      ansible_host: 192.168.0.500
+      ansible_user: rocky9
+      external_address:
+        ip: 192.168.0.202
+        gateway: 192.168.0.1
+        dns: 192.168.0.1
+    
+    h1:
+      ansible_host: 192.168.0.501
+      ansible_user: rocky9
+      external_address:
+        ip: 192.168.0.114
+        gateway: 192.168.0.1
+        dns: 192.168.0.1
   vars:
     netmask: 16
     storage_node: l1
@@ -128,12 +143,14 @@ control:
     manager:
     lunap:
     diana:
+    helios:
 
 workers:
   hosts:
     g[1:4]:
     l[1:2]:
     d1:
+    h1:
 
 storage:
   hosts:
