@@ -5,6 +5,13 @@
     path: /usr/bin/rke2
   register: rke2_installed
 
+- name: Read installed RKE2 version
+  ansible.builtin.command: /usr/bin/rke2 --version
+  register: rke2_version_check
+  changed_when: false
+  failed_when: false
+  when: rke2_installed.stat.exists
+
 - name: Remove broken RKE2 repository left by installer
   ansible.builtin.file:
     path: /etc/yum.repos.d/rancher-rke2.repo
@@ -32,9 +39,6 @@
 - name: Display latest RKE2 version
   ansible.builtin.debug:
     msg: "Latest RKE2 version: {{ rke2_latest_version }}"
-- name: Display latest RKE2 version
-  ansible.builtin.debug:
-    msg: "Latest RKE2 version: {{ rke2_latest_version }}"
 
 - name: Download and install RKE2
   ansible.builtin.shell: |
@@ -48,6 +52,10 @@
   args:
     executable: /bin/bash
   become: true
+  when: >-
+    (rke2_version_check.rc | default(1)) != 0 or
+    rke2_latest_version not in
+    ((rke2_version_check.stdout_lines | default([]) | first | default('')).split())
 
 - name: Ensure Python3 and pip installed (Rocky/RedHat)
   ansible.builtin.package:
