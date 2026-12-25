@@ -69,10 +69,10 @@ machine-learning:
         main:
           resources:
             requests: 
-              cpu: 250m
+              cpu: 1000m
               memory: 500Mi
             limits:
-              cpu: "4"
+              cpu: "2"
               memory: 2Gi          
   service:
     main:
