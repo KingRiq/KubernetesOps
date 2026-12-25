@@ -140,14 +140,14 @@ ClusterGroup:
 
 control:
   hosts:
-    manager:
+    # manager:
     lunap:
     diana:
     helios:
 
 workers:
   hosts:
-    g[1:4]:
+    # g[1:4]:
     l[1:2]:
     d1:
     h1:

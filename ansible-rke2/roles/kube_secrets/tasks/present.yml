@@ -3,10 +3,6 @@
   template:
     src: templates/k8s-secret.yml.j2
     dest: /tmp/{{ secret_name }}.yml
-  delegate_to: "{{ item }}"
-  loop: 
-    - 'manager'
-    - 'localhost'
 
 - name: Apply Kubernetes secret
   environment: "{{kube_env}}"

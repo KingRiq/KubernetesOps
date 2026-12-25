@@ -328,7 +328,7 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: samba-server
+  name: smb-server
   namespace: storage
   labels:
     argocd.argoproj.io/instance: nfs
@@ -336,7 +336,7 @@ spec:
   type: LoadBalancer
   loadBalancerIP: {{ samba_assigned_ip }}
   selector:
-    app: samba
+    app: smb
   ports:
     - name: smb
       port: 445
@@ -346,7 +346,7 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: nfs-server
+  name: lunap-server
   namespace: storage
   labels:
     argocd.argoproj.io/instance: nfs
@@ -354,7 +354,7 @@ spec:
   type: LoadBalancer
   loadBalancerIP: {{ nfs_assigned_ip }}
   selector:
-    app: nfs-server
+    app: lunap-nfs-server
   ports:
     - name: nfs
       port: 2049

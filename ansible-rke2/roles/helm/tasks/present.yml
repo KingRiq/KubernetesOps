@@ -26,8 +26,6 @@
       - kernel-modules-extra
       - kernel-core
       - kernel-modules
-      - kmod-hfsplus
-      - hfsplus-tools
       - curl
     state: present
 

@@ -23,7 +23,6 @@
 
 
 - name: Install/Upgrade ArgoCD Helm
-  delegate_to: manager
   kubernetes.core.helm:
     kubeconfig: "{{ kubeconfig }}"
     name: "{{ argocd_namespace }}"
@@ -40,7 +39,6 @@
     state: present
     kubeconfig: /etc/rancher/rke2/rke2.yaml
     definition: "{{ lookup('template', 'galaxia_aoa.yml') | from_yaml }}"
-  delegate_to: manager
 # - name: Copy Immich VirtualService from template directory
 #   template:
 #     src: immich-vs.yml
