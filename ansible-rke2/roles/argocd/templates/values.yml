@@ -1,6 +1,4 @@
 global:
-  image:
-    tag: latest
   securityContext:
     runAsNonRoot: true
     fsGroup: 999

@@ -1,62 +1,38 @@
+---
+- name: Deploy Argo CD from one control plane
+  when: inventory_hostname == (groups['control'] | select('in', ansible_play_hosts) | first | default(''))
+  block:
+    - name: Register Argo CD Helm repository
+      kubernetes.core.helm_repository:
+        name: argo
+        repo_url: "{{ argocd_helm_repo }}"
 
-- include_role:
-    name: kube_namespaces
-  vars: 
-    namespace: "{{ argocd_namespace }}"
+    - name: Render Argo CD values
+      ansible.builtin.template:
+        src: values.yml
+        dest: /tmp/argocd-values.yml
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
 
-    
-- name: Add Argocd Helm repo
-  command: helm repo add argo "{{ argocd_helm_repo }}"
+    - name: Install or upgrade Argo CD
+      kubernetes.core.helm:
+        kubeconfig: "{{ kubeconfig }}"
+        release_name: "{{ argocd_namespace }}"
+        chart_ref: argo/argo-cd
+        chart_version: "{{ argocd_chart_version | default(omit, true) }}"
+        release_namespace: "{{ argocd_namespace }}"
+        create_namespace: true
+        values_files:
+          - /tmp/argocd-values.yml
+        update_repo_cache: true
+        wait: true
+        timeout: 600s
+        atomic: true
 
-- name: Update Helm repos
-  command: helm repo update
-
-- name: Copy ArgoCD values.yml from template directory
-  template:
-    src: values.yml
-    dest: /tmp/argocd-values.yml
-
-- name: Copy Argo Apps values.yml from template directory
-  template:
-    src: core-applications.yml
-    dest: /tmp/core-applications.yml
-
-
-- name: Install/Upgrade ArgoCD Helm
-  kubernetes.core.helm:
-    kubeconfig: "{{ kubeconfig }}"
-    name: "{{ argocd_namespace }}"
-    chart_ref: "argo/argo-cd"
-    release_namespace: "{{ argocd_namespace }}"
-    values_files:
-      - "/tmp/argocd-values.yml"
-    wait: true
-    wait_timeout: 600s
-    atomic: true
-
-- name: Deploy Argo CD App of Applications
-  kubernetes.core.k8s:
-    state: present
-    kubeconfig: /etc/rancher/rke2/rke2.yaml
-    definition: "{{ lookup('template', 'galaxia_aoa.yml') | from_yaml }}"
-# - name: Copy Immich VirtualService from template directory
-#   template:
-#     src: immich-vs.yml
-#     dest: /tmp/immich-vs.yml
-
-# - name: Apply Immich VirtualService
-#   delegate_to: manager
-#   become: true
-#   kubernetes.core.k8s:
-#     kubeconfig: /etc/rancher/rke2/rke2.yaml
-#     state: present
-#     definition: "{{ lookup('template', 'immich-vs.yml') }}"
-
-
-# - name: Wait for Immich pod to be ready
-#   command: /var/lib/rancher/rke2/bin/kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=immich-server -n immich --timeout=300s
-#   environment:
-#     KUBECONFIG: /etc/rancher/rke2/rke2.yaml
-
-# - include_role:
-#     name: istio-vs
+    - name: Deploy Argo CD App of Applications
+      kubernetes.core.k8s:
+        state: present
+        kubeconfig: "{{ kubeconfig }}"
+        definition: "{{ lookup('template', 'galaxia_aoa.yml') | from_yaml }}"
