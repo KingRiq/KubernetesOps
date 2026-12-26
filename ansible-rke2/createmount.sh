@@ -83,6 +83,16 @@ mount_drive() {
         exit 1
     fi
 
+    # Refuse to mount into a remote filesystem.
+    local PARENT_FSTYPE
+    PARENT_FSTYPE="$(findmnt -rn -T "$(dirname "$MP")" -o FSTYPE)"
+    case "$PARENT_FSTYPE" in
+        nfs|nfs4|cifs|smb3)
+            echo "ERROR: Parent of $MP is a remote filesystem."
+            exit 1
+            ;;
+    esac
+
     # Check if already mounted at target
     local CURRENT_UUID
     CURRENT_UUID="$(

@@ -98,6 +98,27 @@
       loop_control:
         label: "{{ item.item.1.host_path }}"
 
+    - name: Verify local export roots are not NFS-backed
+      ansible.builtin.command:
+        argv: [findmnt, --target, "{{ item.root }}", --noheadings, --output, FSTYPE]
+      loop: "{{ nfs_servers }}"
+      loop_control:
+        label: "{{ item.root }}"
+      when: inventory_hostname == item.node
+      register: local_root_fs
+      changed_when: false
+      failed_when: local_root_fs.rc != 0 or local_root_fs.stdout | trim in ['nfs', 'nfs4', 'cifs', 'smb3']
+
+    - name: Verify local backing directories are not NFS-backed
+      ansible.builtin.command:
+        argv: [findmnt, --target, "{{ item.1.host_path }}", --noheadings, --output, FSTYPE]
+      loop: "{{ nfs_servers | selectattr('node', 'equalto', inventory_hostname) | list | subelements('mounts') }}"
+      loop_control:
+        label: "{{ item.1.host_path }}"
+      register: backing_fs
+      changed_when: false
+      failed_when: backing_fs.rc != 0 or backing_fs.stdout | trim in ['nfs', 'nfs4', 'cifs', 'smb3']
+
     - name: Check existing nested mount destinations in the export root
       ansible.builtin.stat:
         path: "{{ item.0.root }}/{{ item.1.mount_path | regex_replace('^/exports/', '') }}"
