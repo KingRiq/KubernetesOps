@@ -1,6 +1,6 @@
 # Storage layout migration
 
-Do not merge the matching CoreApplications change into a running cluster until the local backing directories have been migrated. These changes do not move or delete files automatically.
+Do not merge the matching CoreApplications change into a running cluster until the local backing directories have been migrated (and the old NFS mounts have been removed). These changes do not move or delete files automatically. Keep the existing disk labels, filesystem UUIDs, and NFS export names; only the physical disk mountpoint changes. Samba mounts the common local share parent on l1, exposing the same three storage directories as the host.
 
 The local parent /mnt/windows/share is never an NFS mount. Each VM mounts the other servers' export roots at /mnt/windows/share/Lunap, /mnt/windows/share/Diana and /mnt/windows/share/Galaxia; the owning VM uses its local directory instead. Export namespaces are preserved (Diana/Diana and Galaxia/Galaxia are intentional to preserve existing export paths; Helios also exposes Galaxia under the legacy export alias Chaos_Cauldron).
 

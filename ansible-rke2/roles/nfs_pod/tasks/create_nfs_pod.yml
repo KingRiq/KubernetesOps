@@ -53,6 +53,7 @@
   failed_when: share_mount_check.rc not in [0, 1]
 
 - name: Require migration of legacy root mount
+  any_errors_fatal: true
   ansible.builtin.assert:
     that: share_mount_check.rc == 1
     fail_msg: "Unmount the legacy NFS mount at {{ share_path }} and remove its fstab entry before proceeding. See STORAGE-MIGRATION.md."
@@ -79,6 +80,7 @@
   register: export_layout
 
 - name: Require local backing directories to be prepared
+  any_errors_fatal: true
   ansible.builtin.assert:
     that: item.stat.isdir | default(false)
     fail_msg: "Prepare {{ item.item.1.host_path }} before deployment; see STORAGE-MIGRATION.md. Do not create an empty replacement for existing storage."

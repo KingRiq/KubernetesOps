@@ -96,6 +96,8 @@ spec:
         app: samba
     spec:
       hostNetwork: true
+      nodeSelector:
+        kubernetes.io/hostname: {{ storage_node }}
       dnsPolicy: ClusterFirst                            # no hostNetwork when using a Service
       containers:
         - name: samba
@@ -120,41 +122,16 @@ spec:
           volumeMounts:
             - name: smb-conf
               mountPath: /etc/samba
-            # - name: data
-            #   mountPath: /data/share                
-              # mountPropagation: HostToContainer
-            - name: artemis-host
-              mountPath: /data/share/Crystal_Tokyo            
-              mountPropagation: HostToContainer
-            # - name: luna-host
-            #   mountPath: /data/share/Silver_Millenium        
-            #   mountPropagation: HostToContainer
-            # - name: mac-host
-            #   mountPath: /data/share/Shadow_Galactica
-            #   mountPropagation: HostToContainer
-            # - name:  chaos-host
-            #   mountPath: /data/share/Chaos_Cauldron
-            #   mountPropagation: HostToContainer
-            - name:  nfs
+            - name: data
               mountPath: /data/share
+              mountPropagation: HostToContainer
       volumes:
         - name: smb-conf
           configMap: { name: samba-config }
-        - name: artemis-host
+        - name: data
           hostPath:
-            path: /mnt/windows/share/Lunap/Crystal_Tokyo
-            type: DirectoryOrCreate
-        - name: luna-host
-          hostPath:
-            path: /mnt/windows/share/Lunap/Silver_Millenium
-            type: DirectoryOrCreate
-        - name: mac-host
-          hostPath:
-            path: /mnt/windows/share/Lunap/Shadow_Galactica
-            type: DirectoryOrCreate
-        - name: nfs
-          persistentVolumeClaim:
-            claimName: samba-nfs-pvc
+            path: /mnt/windows/share
+            type: Directory
         - hostPath:
             path: /etc/passwd
             type: File
