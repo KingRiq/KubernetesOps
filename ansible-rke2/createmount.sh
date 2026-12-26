@@ -10,8 +10,8 @@ set -euo pipefail
 LABELS=("CC" "APPLE")
 
 MOUNTPOINTS=(
-    "/mnt/windows/share/Chaos_Cauldron"
-    "/mnt/windows/share/Chaos_Cauldron/Apple"
+    "/mnt/windows/share/Lunap/Chaos_Cauldron"
+    "/mnt/windows/share/Lunap/Chaos_Cauldron/Apple"
 )
 
 echo "=========================================="

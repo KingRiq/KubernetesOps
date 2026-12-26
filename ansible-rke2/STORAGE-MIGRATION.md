@@ -1,0 +1,16 @@
+# Storage layout migration
+
+Do not merge the matching CoreApplications change into a running cluster until the local backing directories have been migrated. These changes do not move or delete files automatically.
+
+The local parent /mnt/windows/share is never an NFS mount. Each VM mounts the other servers' export roots at /mnt/windows/share/Lunap, /mnt/windows/share/Diana and /mnt/windows/share/Galaxia; the owning VM uses its local directory instead. Export namespaces are preserved (Diana/Diana and Galaxia/Galaxia are intentional to preserve existing export paths; Helios also exposes Galaxia under the legacy export alias Chaos_Cauldron).
+
+## Existing cluster
+
+1. Suspend Argo CD auto-sync/self-heal for NFS and dependent apps. Stop workloads using NFS, including provisioners, Samba and backup jobs. Stop the NFS server deployments after consumers have stopped. Check local mounts and /etc/fstab on every host; do not force or lazy unmount busy filesystems.
+2. On each host remove only the old remote NFS mounts and their fstab entries (old targets /mnt/windows/share, /mnt/windows/Lunap, /mnt/windows/Diana, /mnt/windows/Helios). Verify sources with findmnt first; never unmount or remove a local data directory on the owning node. The share parent must remain a normal directory.
+3. On l1 move local storage directories into /mnt/windows/share/Lunap. For CC and APPLE, unmount the child Apple filesystem before the parent Chaos_Cauldron filesystem. Update the physical disk mountpoints using the revised createmount.sh, which refuses to mount over existing files or duplicate devices and updates fstab by UUID. Move any genuine local Crystal_Tokyo, Silver_Millenium, Shadow_Galactica and other existing exported data into Lunap; do not move remote mounts. Verify the drive UUIDs and files.
+4. On d1 preserve the existing export tree inside /mnt/windows/share/Diana: relocate the existing local Diana directory to /mnt/windows/share/Diana/Diana using an intermediate temporary local name. Preserve any genuine data in other old export paths (especially Chaos_Cauldron used by provisioner StorageClasses) at the same relative path under the new root. On h1 similarly preserve the existing local Galaxia directory at /mnt/windows/share/Galaxia/Galaxia. The server still aliases that directory as /Chaos_Cauldron. Inspect any stray root directories for real data before relocating or removing empty directories. Never delete data to tidy the layout.
+5. For a fresh install, create the expected local backing directories (Lunap/Crystal_Tokyo, Diana/Diana, Galaxia/Galaxia) on the appropriate server before deploying storage; the CC/APPLE script creates the disk mountpoints. For an existing cluster these paths must contain the migrated data, not empty replacements.
+6. Apply the updated Ansible storage role and verify NFS mounts and existing PVCs. Merge/sync the matching CoreApplications manifests only after the backing paths exist. Resume workloads and Argo CD. Existing clients may need to remount or restart after the export root changes, even though server addresses and export paths are preserved.
+
+No PV or PVC changes are required by the layout itself. Check for additional external consumers that use the old host paths (including any manually supplied mount_point variable) before maintenance.

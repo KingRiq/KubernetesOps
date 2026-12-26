@@ -142,15 +142,15 @@ spec:
           configMap: { name: samba-config }
         - name: artemis-host
           hostPath:
-            path: /mnt/windows/share/Crystal_Tokyo
+            path: /mnt/windows/share/Lunap/Crystal_Tokyo
             type: DirectoryOrCreate
         - name: luna-host
           hostPath:
-            path: /mnt/windows/share/Silver_Millenium
+            path: /mnt/windows/share/Lunap/Silver_Millenium
             type: DirectoryOrCreate
         - name: mac-host
           hostPath:
-            path: /mnt/windows/share/Shadow_Galactica
+            path: /mnt/windows/share/Lunap/Shadow_Galactica
             type: DirectoryOrCreate
         - name: nfs
           persistentVolumeClaim:

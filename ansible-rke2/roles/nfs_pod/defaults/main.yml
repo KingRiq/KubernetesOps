@@ -16,44 +16,47 @@ nfs_ports:
 nfs_servers:
   - name: lunap-nfs-server
     node: "{{ storage_node }}"
+    root: "{{ share_path }}/Lunap"
     ip: "{{ nfs_assigned_ip }}"
     mounts:
       - name: nfs-crystal
-        host_path: /mnt/windows/share/Crystal_Tokyo
+        host_path: /mnt/windows/share/Lunap/Crystal_Tokyo
         mount_path: /exports/Crystal_Tokyo
       - name: nfs-chaos
-        host_path: /mnt/windows/share/Chaos_Cauldron
+        host_path: /mnt/windows/share/Lunap/Chaos_Cauldron
         mount_path: /exports/Chaos_Cauldron
   - name: diana-nfs-server
     node: d1
+    root: "{{ share_path }}/Diana"
     ip: 192.168.0.237
     mounts:
       - name: nfs-diana
-        host_path: /mnt/windows/share/Diana
+        host_path: /mnt/windows/share/Diana/Diana
         mount_path: /exports/Diana
   - name: helios-nfs-server
     node: h1
+    root: "{{ share_path }}/Galaxia"
     ip: 192.168.0.238
     mounts:
       - name: nfs-chaos
-        host_path: /mnt/windows/share/Galaxia
+        host_path: /mnt/windows/share/Galaxia/Galaxia
         mount_path: /exports/Chaos_Cauldron
 
 # VM-side network mounts; independent of physical disk mounting.
-# Keep the original Lunap path and use sibling mountpoints for other servers.
+# Every host uses the same local parent directory; never mount NFS over share.
 nfs_client_mounts:
   - name: Lunap
     node: l1
     server: "{{ nfs_assigned_ip }}"
     export: /
-    path: "{{ '/mnt/windows/Lunap' if inventory_hostname in (nfs_servers | map(attribute='node') | list) else share_path }}"
+    path: "{{ share_path }}/Lunap"
   - name: Diana
     node: d1
     server: 192.168.0.237
     export: /
-    path: /mnt/windows/Diana
+    path: "{{ share_path }}/Diana"
   - name: Helios
     node: h1
     server: 192.168.0.238
     export: /
-    path: /mnt/windows/Helios
+    path: "{{ share_path }}/Galaxia"

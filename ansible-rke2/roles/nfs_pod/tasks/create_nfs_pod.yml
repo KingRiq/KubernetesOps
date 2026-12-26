@@ -41,14 +41,25 @@
     state: present
   become: true
 
-- name: Force unmount if still mounted
-  command: umount -f /mnt/windows/share
-  ignore_errors: true
-  when: inventory_hostname not in (nfs_servers | map(attribute='node') | list)
+- name: Check that the common share directory is not a mount
+  ansible.builtin.command:
+    argv:
+      - findmnt
+      - --mountpoint
+      - "{{ share_path }}"
+      - --noheadings
+  register: share_mount_check
+  changed_when: false
+  failed_when: share_mount_check.rc not in [0, 1]
+
+- name: Require migration of legacy root mount
+  ansible.builtin.assert:
+    that: share_mount_check.rc == 1
+    fail_msg: "Unmount the legacy NFS mount at {{ share_path }} and remove its fstab entry before proceeding. See STORAGE-MIGRATION.md."
 
 - name: Ensure NFS export directories exist
   file:
-    path: "{{ item.root | default(storage_host_path) }}"
+    path: "{{ item.root }}"
     state: directory
     owner: root
     group: root
@@ -57,6 +68,23 @@
   loop_control:
     label: "{{ item.name }}"
   when: inventory_hostname == item.node
+
+- name: Check expected local export layout before deploying servers
+  ansible.builtin.stat:
+    path: "{{ item.1.host_path }}"
+  loop: "{{ nfs_servers | subelements('mounts') }}"
+  loop_control:
+    label: "{{ item.1.host_path }}"
+  when: inventory_hostname == item.0.node
+  register: export_layout
+
+- name: Require local backing directories to be prepared
+  ansible.builtin.assert:
+    that: item.stat.isdir | default(false)
+    fail_msg: "Prepare {{ item.item.1.host_path }} before deployment; see STORAGE-MIGRATION.md. Do not create an empty replacement for existing storage."
+  loop: "{{ export_layout.results | rejectattr('skipped', 'defined') | list }}"
+  loop_control:
+    label: "{{ item.item.1.host_path }}"
 
 - name: Apply manifest on manager
   become: yes
