@@ -3,7 +3,7 @@ kind: ClusterIssuer
 metadata:
   name: {{ issuer_name }}
 spec:
-{% if self_signed is undefined or self_signed == 'false' %}
+{% if not (self_signed | default(false) | bool) %}
   acme:
     email: eriqrhampton@yahoo.com
     server: https://acme-v02.api.letsencrypt.org/directory
