@@ -1,10 +1,13 @@
 ---
+- name: Gather installed RPM packages
+  ansible.builtin.package_facts:
+    manager: rpm
+
 - name: Ensure Helm dependencies are present
   ansible.builtin.dnf:
-    name:
-      - tar
-      - gzip
+    name: "{{ helm_required_packages | difference(ansible_facts.packages.keys() | list) }}"
     state: present
+  when: helm_required_packages | difference(ansible_facts.packages.keys() | list) | length > 0
 
 - name: Get latest Helm release from GitHub
   ansible.builtin.uri:
@@ -17,17 +20,6 @@
   ansible.builtin.set_fact:
     helm_version: "{{ helm_release.json.tag_name }}"
     helm_archive: "helm-{{ helm_release.json.tag_name }}-{{ helm_arch }}.tar.gz"
-
-- name: Ensure required system packages are present
-  ansible.builtin.dnf:
-    name:
-      - jq
-      - coreutils
-      - kernel-modules-extra
-      - kernel-core
-      - kernel-modules
-      - curl
-    state: present
 
 - name: Check installed Helm version
   ansible.builtin.command:
