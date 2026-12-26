@@ -11,3 +11,30 @@ nfs_ports:
     protocol: udp
   - port: 445 # SMB
     protocol: tcp
+
+# NFS Deployment and Service instances.
+nfs_servers:
+  - name: lunap-nfs-server
+    node: "{{ storage_node }}"
+    ip: "{{ nfs_assigned_ip }}"
+    mounts:
+      - name: nfs-crystal
+        host_path: /mnt/windows/share/Crystal_Tokyo
+        mount_path: /exports/Crystal_Tokyo
+      - name: nfs-chaos
+        host_path: /mnt/windows/share/Chaos_Cauldron
+        mount_path: /exports/Chaos_Cauldron
+  - name: diana-nfs-server
+    node: d1
+    ip: 192.168.0.237
+    mounts:
+      - name: nfs-diana
+        host_path: /mnt/windows/share/Diana
+        mount_path: /exports/Diana
+  - name: helios-nfs-server
+    node: h1
+    ip: 192.168.0.238
+    mounts:
+      - name: nfs-chaos
+        host_path: /mnt/windows/share/Galaxia
+        mount_path: /exports/Chaos_Cauldron

@@ -77,6 +77,18 @@
     KUBECONFIG: /etc/rancher/rke2/rke2.yaml
   when: inventory_hostname in groups['control']
 
+- name: Deploy NFS servers
+  kubernetes.core.k8s:
+    kubeconfig: "{{ kubeconfig }}"
+    state: present
+    definition: "{{ lookup('template', 'nfs.yaml.j2') | from_yaml_all | list }}"
+  loop: "{{ nfs_servers }}"
+  loop_control:
+    loop_var: nfs_server
+    label: "{{ nfs_server.name }}"
+  run_once: true
+  delegate_to: "{{ (groups['control'] | intersect(ansible_play_hosts)) | first | default(inventory_hostname) }}"
+  when: (groups['control'] | intersect(ansible_play_hosts)) | length > 0
 
 - name: Create local share directory
   file:
