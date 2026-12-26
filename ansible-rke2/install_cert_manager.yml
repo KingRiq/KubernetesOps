@@ -6,4 +6,4 @@
   become: true
   gather_facts: no
   roles: 
-    - cert-manager
+    - cert_manager
