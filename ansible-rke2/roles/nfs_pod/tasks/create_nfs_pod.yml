@@ -111,18 +111,24 @@
       username=galaxia
       password=galaxia
 
-- name: Wait for TCP/2049 on {{ nfs_assigned_ip }} (from target node)
+- name: Wait for NFS servers to accept connections
   ansible.builtin.wait_for:
-    host: "{{ nfs_assigned_ip }}"
+    host: "{{ item.server }}"
     port: 2049
     timeout: 120
-  when: inventory_hostname not in (nfs_servers | map(attribute='node') | list)
+  loop: "{{ nfs_client_mounts }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: inventory_hostname != item.node
 
-- name: Mount NFS export from "{{ storage_node }}"
-  mount:
-    path: /mnt/windows/share
-    src: "{{ nfs_assigned_ip }}:/"
+- name: Mount NFS exports on client VMs
+  ansible.posix.mount:
+    path: "{{ item.path }}"
+    src: "{{ item.server }}:{{ item.export }}"
     fstype: nfs
     opts: "vers=4,rw,_netdev,proto=tcp,hard,intr,nofail,relatime,noacl,async,rsize=32768,wsize=32768,timeo=600"
     state: mounted
-  when: inventory_hostname not in (nfs_servers | map(attribute='node') | list)
+  loop: "{{ nfs_client_mounts }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: inventory_hostname != item.node
