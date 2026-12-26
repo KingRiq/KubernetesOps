@@ -1,5 +1,5 @@
 ---
-- name: Render one manifest containing NFS, PV/PVC, Samba
+- name: Render one manifest containing NFS, PV/PVC
   ansible.builtin.template:
     src: storage.yaml.j2
     dest: /tmp/storage.yaml
@@ -41,12 +41,6 @@
     state: present
   become: true
 
-- name: Install CIFS utils
-  package:
-    name: cifs-utils
-    state: present
-  become: true
-
 - name: Force unmount if still mounted
   command: umount -f /mnt/windows/share
   ignore_errors: true
@@ -63,14 +57,6 @@
   loop_control:
     label: "{{ item.name }}"
   when: inventory_hostname == item.node
-
-- name: Remove old samba deployment if exists
-  become: yes
-  command: >
-    /var/lib/rancher/rke2/bin/kubectl -n storage delete deployment samba --ignore-not-found
-  environment:
-    KUBECONFIG: /etc/rancher/rke2/rke2.yaml
-  when: inventory_hostname in groups['control']
 
 - name: Apply manifest on manager
   become: yes
@@ -104,14 +90,6 @@
     - { path: "{{ share_path }}", mode: "0777" }
   when: inventory_hostname not in (nfs_servers | map(attribute='node') | list)
   ignore_errors: true
-
-- name: Write SMB credentials (0600)
-  copy:
-    dest: /etc/samba/cred-{{ samba_assigned_ip }}
-    mode: "0600"
-    content: |
-      username=galaxia
-      password=galaxia
 
 - name: Wait for NFS servers to accept connections
   ansible.builtin.wait_for:
