@@ -54,14 +54,15 @@
 
 - name: Ensure NFS export directories exist
   file:
-    path: "{{ item.path }}"
+    path: "{{ item.root | default(storage_host_path) }}"
     state: directory
     owner: root
     group: root
-    mode: "{{ item.mode | default('0775') }}"
-  loop:
-    - { path: "{{ storage_host_path }}", mode: "0777" }
-  when: inventory_hostname == storage_node
+    mode: "0777"
+  loop: "{{ nfs_servers }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: inventory_hostname == item.node
 
 - name: Remove old samba deployment if exists
   become: yes
