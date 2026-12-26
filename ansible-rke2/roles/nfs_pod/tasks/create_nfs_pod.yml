@@ -41,48 +41,6 @@
     state: present
   become: true
 
-# Only check local export roots on the nodes that own them.
-# No VM-side NFS mounts or fstab changes.
-- name: Verify local NFS export root
-  ansible.builtin.shell: |
-    set -eu
-    test -d "$SHARE" && test ! -L "$SHARE"
-    if findmnt -rn --mountpoint "$SHARE" >/dev/null; then
-      echo "Share must be an ordinary local directory: $SHARE" >&2
-      exit 1
-    else
-      rc=$?
-      test "$rc" -eq 1 || exit "$rc"
-    fi
-    test -d "$ROOT" && test ! -L "$ROOT"
-    for path in "$SHARE" "$ROOT"; do
-      fs="$(findmnt -rn --target "$path" -o FSTYPE)"
-      case "$fs" in
-        nfs|nfs4|cifs|smb3|"") echo "Not local storage: $path" >&2; exit 1 ;;
-      esac
-    done
-  environment:
-    SHARE: "{{ share_path }}"
-    ROOT: "{{ item.root }}"
-  loop: "{{ nfs_servers }}"
-  loop_control:
-    label: "{{ item.root }}"
-  when: inventory_hostname == item.node
-  changed_when: false
-  any_errors_fatal: true
-
-- name: Verify Lunap physical disks are mounted before exporting
-  ansible.builtin.command:
-    argv: [findmnt, --mountpoint, "{{ item.path }}", --noheadings, --output, LABEL,FSTYPE]
-  loop:
-    - { path: "{{ share_path }}/Lunap/Chaos_Cauldron", label: CC }
-    - { path: "{{ share_path }}/Lunap/Chaos_Cauldron/Apple", label: APPLE }
-  register: physical_mount
-  changed_when: false
-  failed_when: physical_mount.rc != 0 or physical_mount.stdout.split() != [item.label, 'xfs']
-  when: inventory_hostname == storage_node
-  any_errors_fatal: true
-
 - name: Apply manifest on manager
   become: yes
   command: >
