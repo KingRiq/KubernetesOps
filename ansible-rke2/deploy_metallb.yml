@@ -1,0 +1,7 @@
+---
+- name: Deploy or upgrade MetalLB
+  hosts: control
+  become: true
+  gather_facts: false
+  roles:
+    - role: metallb
