@@ -1,35 +1,56 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: nfs-subdir-external-provisioner
+  name: {{ nfs_provisioner.name }}-nfs-subdir-external-provisioner
   namespace: {{ nfs_namespace }}
+  annotations:
+    reloader.stakater.com/auto: "true"
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app: nfs-subdir-external-provisioner
+      app: {{ nfs_provisioner.name }}-nfs-subdir-external-provisioner
   template:
     metadata:
       labels:
-        app: nfs-subdir-external-provisioner
+        app: {{ nfs_provisioner.name }}-nfs-subdir-external-provisioner
     spec:
       serviceAccountName: {{ nfs_provisioner_name }}-sa
       containers:
-        - name: nfs-subdir-external-provisioner
+        - name: {{ nfs_provisioner.name }}-nfs-subdir-external-provisioner
           image: registry.k8s.io/sig-storage/nfs-subdir-external-provisioner:v4.0.2
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
           volumeMounts:
-            - name: nfs-client-root
+            - name: {{ nfs_provisioner.name }}-nfs-client-root
               mountPath: /persistentvolumes
           env:
             - name: PROVISIONER_NAME
-              value: {{ nfs_provisioner_name }}     
+              value: {{ nfs_provisioner.provisioner }}
             - name: NFS_SERVER
-              value: {{ nfs_assigned_ip }}
+              value: {{ nfs_provisioner.server }}
             - name: NFS_PATH
               value: /
+        - name: shell
+          image: alpine:3
+          command: ["/bin/sh", "-c", "sleep infinity"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
+          volumeMounts:
+            - name: {{ nfs_provisioner.name }}-nfs-client-root
+              mountPath: /persistentvolumes
       volumes:
-        - name: nfs-client-root
+        - name: {{ nfs_provisioner.name }}-nfs-client-root
           nfs:
-            server: {{ nfs_assigned_ip }}
+            server: {{ nfs_provisioner.server }}
             path: /
-# ACTUALLY connect to the NFS POD nfs and not my physical machine

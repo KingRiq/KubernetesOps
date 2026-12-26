@@ -1,40 +1,34 @@
---- 
-- include_role:
-    name: kube_namespaces
-  vars:
-    namespace: "{{ nfs_namespace }}"
+---
+- name: Deploy NFS provisioners from one control plane
+  when: inventory_hostname == (groups['control'] | select('in', ansible_play_hosts) | first | default(''))
+  block:
+    - include_role:
+        name: kube_namespaces
+      vars:
+        namespace: "{{ nfs_namespace }}"
 
-- name: Copy Service Account  from template directory
-  template:
-    src: "{{ item.src }}"
-    dest: "{{ item.dest }}"
-  delegate_to: "{{ item.host }}"
-  loop:
-    - { src: 'nfs-provisioner-deploy.yaml.j2', dest: '/tmp/NFS-Provisioner-Deploy.yml', host: 'manager'}
-    - { src: 'nfs-provisioner-deploy.yaml.j2', dest: '/tmp/NFS-Provisioner-Deploy.yml', host: 'localhost'}
-    - { src: 'storageClass.yaml.j2', dest: '/tmp/NFS_Storage_Classes.yml', host: 'manager'}
-    - { src: 'storageClass.yaml.j2', dest: '/tmp/NFS_Storage_Classes.yml', host: 'localhost'}
-    - { src: 'serviceaccount.yaml.j2', dest: '/tmp/Service_Account.yml', host: 'manager'}
-    - { src: 'serviceaccount.yaml.j2', dest: '/tmp/Service_Account.yml', host: 'localhost'}
+    - name: Create NFS Service Account
+      environment: "{{ kube_env }}"
+      kubernetes.core.k8s:
+        state: present
+        definition: "{{ lookup('template', 'serviceaccount.yaml.j2') | from_yaml_all | list }}"
 
-- name: Deploy NFS provisioner
-  environment: "{{ kube_env }}"
-  kubernetes.core.k8s:
-    state: present
-    definition: "{{ lookup('template', 'nfs-provisioner-deploy.yaml.j2') }}"
+    - name: Deploy NFS provisioners
+      environment: "{{ kube_env }}"
+      kubernetes.core.k8s:
+        state: present
+        definition: "{{ lookup('template', 'nfs-provisioner-deploy.yaml.j2') | from_yaml }}"
+      loop: "{{ nfs_provisioners }}"
+      loop_control:
+        loop_var: nfs_provisioner
+        label: "{{ nfs_provisioner.name }}"
 
-- name: Create NFS StorageClass
-  environment: "{{ kube_env }}"
-  kubernetes.core.k8s:
-    state: present
-    definition: "{{ lookup('template', 'storageClass.yaml.j2') }}"
-
-- name: Create NFS Service Account
-  environment: "{{ kube_env }}"
-  kubernetes.core.k8s:
-    state: present
-    definition: "{{ lookup('template', 'serviceaccount.yaml.j2') }}"
-
-
-
-
+    - name: Create NFS StorageClasses
+      environment: "{{ kube_env }}"
+      kubernetes.core.k8s:
+        state: present
+        definition: "{{ lookup('template', 'storageClass.yaml.j2') | from_yaml_all | list }}"
+      loop: "{{ nfs_provisioners }}"
+      loop_control:
+        loop_var: nfs_provisioner
+        label: "{{ nfs_provisioner.name }}"
