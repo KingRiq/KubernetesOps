@@ -60,3 +60,12 @@
     label: "{{ nfs_server.name }}"
   when: inventory_hostname == (groups['control'] | select('in', ansible_play_hosts) | first | default(''))
 
+- name: Wait for NFS servers to accept connections
+  ansible.builtin.wait_for:
+    host: "{{ item.ip }}"
+    port: 2049
+    timeout: 120
+  loop: "{{ nfs_servers }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: inventory_hostname == (groups['control'] | select('in', ansible_play_hosts) | first | default(''))
