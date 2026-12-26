@@ -98,7 +98,7 @@ server:
           port: 8082
           protocol: HTTP
 
-# Machine learning and persistent model cache.
+# Machine learning with a disposable local model cache.
 machine-learning:
   enabled: true
   controllers:
@@ -128,8 +128,7 @@ machine-learning:
   persistence:
     cache:
       enabled: true
-      type: persistentVolumeClaim
-      existingClaim: machine-learning
+      type: emptyDir
 
 # Valkey: existing ephemeral configuration.
 valkey:
