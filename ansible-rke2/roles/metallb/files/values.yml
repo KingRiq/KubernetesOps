@@ -5,12 +5,17 @@ crds:
 
 controller:
   enabled: true
+  logLevel: info
 
 speaker:
   enabled: true
+  logLevel: info
   tolerateMaster: true
+
   memberlist:
     enabled: true
+    mlBindPort: 7946
+
   frr:
     enabled: false
 
