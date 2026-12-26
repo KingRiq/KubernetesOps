@@ -41,61 +41,33 @@
     state: present
   become: true
 
-# Do not create directories or cover existing files with a mount.
-- name: Verify share is an existing local directory, not a mount
+# Only check local export roots on the nodes that own them.
+# No VM-side NFS mounts or fstab changes.
+- name: Verify local NFS export root
   ansible.builtin.shell: |
     set -eu
-    test -d "$SHARE" && test ! -L "$SHARE" || exit 1
+    test -d "$SHARE" && test ! -L "$SHARE"
     if findmnt -rn --mountpoint "$SHARE" >/dev/null; then
-      echo "Remove the old share mount manually: $SHARE" >&2
+      echo "Share must be an ordinary local directory: $SHARE" >&2
       exit 1
     else
       rc=$?
       test "$rc" -eq 1 || exit "$rc"
     fi
-    case "$(findmnt -rn --target "$SHARE" -o FSTYPE)" in
-      nfs|nfs4|cifs|smb3|"") exit 1 ;;
-    esac
+    test -d "$ROOT" && test ! -L "$ROOT"
+    for path in "$SHARE" "$ROOT"; do
+      fs="$(findmnt -rn --target "$path" -o FSTYPE)"
+      case "$fs" in
+        nfs|nfs4|cifs|smb3|"") echo "Not local storage: $path" >&2; exit 1 ;;
+      esac
+    done
   environment:
     SHARE: "{{ share_path }}"
-  changed_when: false
-  any_errors_fatal: true
-
-- name: Check existing local roots and remote mountpoints
-  ansible.builtin.shell: |
-    set -eu
-    test -d "$TARGET" && test ! -L "$TARGET" || {
-      echo "Existing directory required: $TARGET" >&2
-      exit 1
-    }
-    if [ "$LOCAL" = yes ]; then
-      case "$(findmnt -rn --target "$TARGET" -o FSTYPE)" in
-        nfs|nfs4|cifs|smb3|"") exit 1 ;;
-      esac
-      echo local
-    elif current="$(findmnt -rn --mountpoint "$TARGET" -o SOURCE,FSTYPE)"; then
-      case "$current" in
-        "$SOURCE nfs"|"$SOURCE nfs4") echo mounted ;;
-        *) echo "Unexpected mount at $TARGET: $current" >&2; exit 1 ;;
-      esac
-    else
-      rc=$?
-      test "$rc" -eq 1 || exit "$rc"
-      contents="$(find "$TARGET" -mindepth 1 -maxdepth 1 -print -quit)"
-      test -z "$contents" || {
-        echo "Refusing to cover existing files at $TARGET" >&2
-        exit 1
-      }
-      echo unmounted
-    fi
-  environment:
-    TARGET: "{{ item.path }}"
-    SOURCE: "{{ item.server }}:{{ item.export }}"
-    LOCAL: "{{ 'yes' if inventory_hostname == item.node else 'no' }}"
-  loop: "{{ nfs_client_mounts }}"
+    ROOT: "{{ item.root }}"
+  loop: "{{ nfs_servers }}"
   loop_control:
-    label: "{{ item.path }}"
-  register: mount_checks
+    label: "{{ item.root }}"
+  when: inventory_hostname == item.node
   changed_when: false
   any_errors_fatal: true
 
@@ -130,40 +102,3 @@
     label: "{{ nfs_server.name }}"
   when: inventory_hostname == (groups['control'] | select('in', ansible_play_hosts) | first | default(''))
 
-- name: Wait for NFS servers to accept connections
-  ansible.builtin.wait_for:
-    host: "{{ item.server }}"
-    port: 2049
-    timeout: 120
-  loop: "{{ nfs_client_mounts }}"
-  loop_control:
-    label: "{{ item.name }}"
-  when: inventory_hostname != item.node
-
-- name: Mount NFS on existing empty mountpoints
-  ansible.builtin.command:
-    argv:
-      - mount
-      - -t
-      - nfs
-      - -o
-      - "{{ nfs_mount_options }}"
-      - "{{ item.item.server }}:{{ item.item.export }}"
-      - "{{ item.item.path }}"
-  loop: "{{ mount_checks.results | selectattr('stdout', 'equalto', 'unmounted') | list }}"
-  loop_control:
-    label: "{{ item.item.name }}"
-  any_errors_fatal: true
-
-# Persist only: state mounted would also create a missing mountpoint.
-- name: Persist NFS mounts in fstab
-  ansible.posix.mount:
-    path: "{{ item.path }}"
-    src: "{{ item.server }}:{{ item.export }}"
-    fstype: nfs
-    opts: "{{ nfs_mount_options }}"
-    state: present
-  loop: "{{ nfs_client_mounts }}"
-  loop_control:
-    label: "{{ item.name }}"
-  when: inventory_hostname != item.node

@@ -96,6 +96,9 @@ spec:
         app: samba
     spec:
       hostNetwork: true
+      # Samba serves Lunap's local share only while exports are isolated.
+      nodeSelector:
+        kubernetes.io/hostname: {{ storage_node }}
       dnsPolicy: ClusterFirst                            # no hostNetwork when using a Service
       containers:
         - name: samba

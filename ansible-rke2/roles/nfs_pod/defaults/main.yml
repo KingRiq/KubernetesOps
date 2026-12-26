@@ -34,23 +34,5 @@ nfs_servers:
     mounts: []
 
 # Crystal_Tokyo is a separate Windows mount directly under share, not an NFS export.
-nfs_mount_options: "vers=4,rw,_netdev,proto=tcp,hard,intr,nofail,relatime,noacl,async,rsize=32768,wsize=32768,timeo=600"
-
-# VM-side network mounts; independent of physical disk mounting.
-# Every host uses the same local parent directory; never mount NFS over share.
-nfs_client_mounts:
-  - name: Lunap
-    node: "{{ storage_node }}"
-    server: "{{ nfs_assigned_ip }}"
-    export: /
-    path: "{{ share_path }}/Lunap"
-  - name: Diana
-    node: d1
-    server: 192.168.0.237
-    export: /
-    path: "{{ share_path }}/Diana"
-  - name: Helios
-    node: h1
-    server: 192.168.0.238
-    export: /
-    path: "{{ share_path }}/Helios"
+# File Browser and other applications mount the required NFS exports directly.
+# Do not cross-mount NFS exports on the VM hosts.
