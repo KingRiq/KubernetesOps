@@ -128,7 +128,7 @@ machine-learning:
   persistence:
     cache:
       enabled: true
-      type: persistentVolumeClaim
+      size: 10Gi
       existingClaim: machine-learning
 
 # Valkey: existing ephemeral configuration.
