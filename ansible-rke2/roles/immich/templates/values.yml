@@ -1,5 +1,6 @@
-# values.yaml for Immich Helm Chart
+# Immich Helm values
 
+# Shared image settings for Immich components.
 controllers:
   main:
     containers:
@@ -7,108 +8,41 @@ controllers:
         image:
           tag: release
           pullPolicy: Always
-        env:
-          REDIS_HOSTNAME: immich-valkey
-          # REDIS_HOST: immich-valkey
-          REDIS_PORT: 6379
-          IMMICH_MACHINE_LEARNING_URL: http://immich-machine-learning.immich.svc.cluster.local
-          DB_HOSTNAME: immich-postgresql.immich.svc.cluster.local
-          DB_PORT: 5432
-          UPLOAD_LOCATION: /data/immich-data
-        envFrom:
-          - secretRef:
-              name: immich-secrets
-        resources:
-          requests:
-            cpu: 500m
-            memory: 1Gi
-          limits:
-            cpu: 4
-            memory: 4Gi
 
+# Existing media library PVC.
 immich:
   persistence:
     library:
-      enabled: true
       existingClaim: immich-library
-      globalMounts:
-        - path: /usr/src/app/upload
-  
-externalDatabase:
-  enabled: true
-  host: immich-postgresql.immich.svc.cluster.local
-  port: 5432
-  existingSecret: generic_secrets
 
-
-valkey:
-  enabled: true
-  controllers:
-    main:
-      containers:
-        main:
-            image:
-              repository: docker.io/valkey/valkey
-              tag: 8.1-alpine
-            resources:
-              requests:
-                cpu: 100m
-                memory: 128Mi
-              limits:
-                cpu: 300m
-                memory: 256Mi
-  persistence:
-    data:
-      enabled: false
-
-machine-learning:
-  enabled: true
-  controllers:
-    main: 
-      containers:
-        main:
-          resources:
-            requests: 
-              cpu: 1000m
-              memory: 500Mi
-            limits:
-              cpu: "2"
-              memory: 2Gi          
-  service:
-    main:
-      enabled: true
-      type: LoadBalancer
-      loadBalancerIP: 192.168.0.240
-      ports:
-        http:
-          enabled: true
-          port: 80
-          targetPort: 3003
-          protocol: TCP
-  env:
-    TRANSFORMERS_CACHE: /cache
-  persistence:
-    cache:
-      enabled: true
-      size: 10Gi
-      existingClaim: machine-learning
-
-global:
-  security:
-    allowInsecureImages: true
-
-
-
+# Immich API and web UI.
 server:
   enabled: true
-  image:
-    repository: ghcr.io/immich-app/immich-server
-    tag: release
-    pullPolicy: Always
   controllers:
     main:
       containers:
         main:
+          image:
+            repository: ghcr.io/immich-app/immich-server
+            tag: release
+            pullPolicy: Always
+          env:
+            REDIS_HOSTNAME: immich-valkey
+            REDIS_PORT: "6379"
+            IMMICH_MACHINE_LEARNING_URL: http://immich-machine-learning.immich.svc.cluster.local
+            DB_HOSTNAME: immich-postgresql.immich.svc.cluster.local
+            DB_PORT: "5432"
+            UPLOAD_LOCATION: /data/immich-data
+          envFrom:
+            - secretRef:
+                name: immich-secrets
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              cpu: "4"
+              memory: 4Gi
           probes:
             startup:
               enabled: true
@@ -120,7 +54,6 @@ server:
                 failureThreshold: 60
                 periodSeconds: 10
                 timeoutSeconds: 5
-
             readiness:
               enabled: true
               custom: true
@@ -132,7 +65,6 @@ server:
                 periodSeconds: 10
                 timeoutSeconds: 5
                 failureThreshold: 6
-
             liveness:
               enabled: true
               custom: true
@@ -149,7 +81,7 @@ server:
       enabled: true
       primary: true
       type: LoadBalancer
-      loadBalancerIP: 192.168.0.223  # from your MetalLB pool
+      loadBalancerIP: 192.168.0.223
       ports:
         http:
           enabled: true
@@ -165,3 +97,57 @@ server:
           enabled: false
           port: 8082
           protocol: HTTP
+
+# Machine learning and persistent model cache.
+machine-learning:
+  enabled: true
+  controllers:
+    main:
+      containers:
+        main:
+          env:
+            TRANSFORMERS_CACHE: /cache
+          resources:
+            requests:
+              cpu: 1000m
+              memory: 500Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+  service:
+    main:
+      enabled: true
+      type: LoadBalancer
+      loadBalancerIP: 192.168.0.240
+      ports:
+        http:
+          enabled: true
+          port: 80
+          targetPort: 3003
+          protocol: TCP
+  persistence:
+    cache:
+      enabled: true
+      type: persistentVolumeClaim
+      existingClaim: machine-learning
+
+# Valkey: existing ephemeral configuration.
+valkey:
+  enabled: true
+  controllers:
+    main:
+      containers:
+        main:
+          image:
+            repository: docker.io/valkey/valkey
+            tag: 8.1-alpine
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
+  persistence:
+    data:
+      enabled: false
