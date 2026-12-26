@@ -47,21 +47,17 @@
     state: present
   become: true
 
-- name: Force unmount if still mounted
-  command: umount -f /mnt/windows/share
-  ignore_errors: true
-  when: inventory_hostname not in (nfs_servers | map(attribute='node') | list)
-
 - name: Ensure NFS export directories exist
   file:
-    path: "{{ item.path }}"
+    path: "{{ item.root | default(storage_host_path) }}"
     state: directory
     owner: root
     group: root
-    mode: "{{ item.mode | default('0775') }}"
-  loop:
-    - { path: "{{ storage_host_path }}", mode: "0777" }
-  when: inventory_hostname == storage_node
+    mode: "0777"
+  loop: "{{ nfs_servers }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: inventory_hostname == item.node
 
 - name: Remove old samba deployment if exists
   become: yes
@@ -91,18 +87,6 @@
   delegate_to: "{{ (groups['control'] | intersect(ansible_play_hosts)) | first | default(inventory_hostname) }}"
   when: (groups['control'] | intersect(ansible_play_hosts)) | length > 0
 
-- name: Create local share directory
-  file:
-    path: "{{ item.path }}"
-    state: directory
-    owner: "{{ ansible_user }}"
-    group: "{{ ansible_user }}"
-    mode: "{{ item.mode | default('0775') }}"
-  loop:
-    - { path: "{{ share_path }}", mode: "0777" }
-  when: inventory_hostname not in (nfs_servers | map(attribute='node') | list)
-  ignore_errors: true
-
 - name: Write SMB credentials (0600)
   copy:
     dest: /etc/samba/cred-{{ samba_assigned_ip }}
@@ -111,18 +95,24 @@
       username=galaxia
       password=galaxia
 
-- name: Wait for TCP/2049 on {{ nfs_assigned_ip }} (from target node)
+- name: Wait for NFS servers to accept connections
   ansible.builtin.wait_for:
-    host: "{{ nfs_assigned_ip }}"
+    host: "{{ item.server }}"
     port: 2049
     timeout: 120
+  loop: "{{ nfs_client_mounts }}"
+  loop_control:
+    label: "{{ item.name }}"
   when: inventory_hostname not in (nfs_servers | map(attribute='node') | list)
 
-- name: Mount NFS export from "{{ storage_node }}"
-  mount:
-    path: /mnt/windows/share
-    src: "{{ nfs_assigned_ip }}:/"
+- name: Mount NFS exports on client VMs
+  ansible.posix.mount:
+    path: "{{ item.path }}"
+    src: "{{ item.server }}:{{ item.export }}"
     fstype: nfs
     opts: "vers=4,rw,_netdev,proto=tcp,hard,intr,nofail,relatime,noacl,async,rsize=32768,wsize=32768,timeo=600"
     state: mounted
+  loop: "{{ nfs_client_mounts }}"
+  loop_control:
+    label: "{{ item.name }}"
   when: inventory_hostname not in (nfs_servers | map(attribute='node') | list)

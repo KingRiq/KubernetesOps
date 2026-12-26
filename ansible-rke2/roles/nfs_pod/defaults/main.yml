@@ -15,7 +15,7 @@ nfs_ports:
 # NFS Deployment and Service instances.
 nfs_servers:
   - name: lunap-nfs-server
-    node: "{{ storage_node }}"
+    node: l1
     ip: "{{ nfs_assigned_ip }}"
     mounts:
       - name: nfs-crystal
@@ -38,3 +38,19 @@ nfs_servers:
       - name: nfs-chaos
         host_path: /mnt/windows/share/Galaxia
         mount_path: /exports/Chaos_Cauldron
+
+# VM-side network mounts; independent of physical disk mounting.
+# Keep the original Lunap path and use sibling mountpoints for other servers.
+nfs_client_mounts:
+  - name: Lunap
+    server: "{{ nfs_assigned_ip }}"
+    export: /
+    path: "{{ share_path }}"
+  - name: Diana
+    server: 192.168.0.237
+    export: /
+    path: /mnt/windows/Diana
+  - name: Helios
+    server: 192.168.0.238
+    export: /
+    path: /mnt/windows/Helios
