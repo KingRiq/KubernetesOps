@@ -2,11 +2,33 @@ nfs_namespace: storage
 nfs_server_ip: 192.168.0.222
 nfs_export_path: "{{ storage_host_path }}"
 nfs_provisioner_name: nfs-client-provisioner
-storage_classes:
-  - name: nfs-rwx
-  - name: nfs-rwo
-  - name: nfs-rox
-  - name: external-host
+nfs_provisioners:
+  - name: lunap
+    server: "{{ nfs_assigned_ip }}"
+    provisioner: "{{ nfs_provisioner_name }}"
+    storage_classes:
+      - lunap-nfs-rwx
+      - lunap-nfs-rwo
+      - lunap-nfs-rox
+      - external-host
+      - arr-stack
+      - nfs-rwx
+      - nfs-rwo
+      - nfs-rox
+  - name: diana
+    server: 192.168.0.237
+    provisioner: diana-nfs-client-provisioner
+    storage_classes:
+      - diana-nfs-rwx
+      - diana-nfs-rwo
+      - diana-nfs-rox
+  - name: helios
+    server: 192.168.0.238
+    provisioner: helios-nfs-client-provisioner
+    storage_classes:
+      - helios-nfs-rwx
+      - helios-nfs-rwo
+      - helios-nfs-rox
 
 additional_mount: ""
 additional_volumes: ""

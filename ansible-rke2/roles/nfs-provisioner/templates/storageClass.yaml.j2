@@ -1,32 +1,22 @@
-{% for sc in storage_classes %}
-{% if sc.name != "external-host" %}
-apiVersion: storage.k8s.io/v1
-kind: StorageClass
-metadata:
-  name: {{ sc.name }}
-provisioner: {{ nfs_provisioner_name }}
-reclaimPolicy: Retain
-volumeBindingMode: Immediate
-parameters:
-  pathPattern: "/Chaos_Cauldron/Galactic_Kingdom/${.PVC.namespace}/${.PVC.labels.dir}"
-  onDelete: retain            # never delete dirs
-  archiveOnDelete: "false"    # never rename dirs
-mountOptions:
-  - vers=4.1
-{% else %}
-apiVersion: storage.k8s.io/v1
-kind: StorageClass
-metadata:
-  name: {{ sc.name }}
-provisioner: {{ nfs_provisioner_name }}
-reclaimPolicy: Retain
-volumeBindingMode: Immediate
-parameters:
-  pathPattern: "${.PVC.labels.dir}"
-  onDelete: retain            
-  archiveOnDelete: "false"    
-mountOptions:
-  - vers=4.1
-{% endif %}
+{% for sc in nfs_provisioner.storage_classes %}
 ---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: {{ sc }}
+provisioner: {{ nfs_provisioner.provisioner }}
+reclaimPolicy: Retain
+volumeBindingMode: Immediate
+parameters:
+{% if sc == "external-host" %}
+  pathPattern: "${.PVC.labels.dir}"
+{% elif sc == "arr-stack" %}
+  pathPattern: "/arr-stack-configs/${.PVC.labels.dir}"
+{% else %}
+  pathPattern: "/Chaos_Cauldron/Galactic_Kingdom/${.PVC.namespace}/${.PVC.labels.dir}"
+{% endif %}
+  onDelete: retain
+  archiveOnDelete: "false"
+mountOptions:
+  - vers=4.1
 {% endfor %}
