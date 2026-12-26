@@ -1,34 +1,21 @@
 ---
 - import_playbook: evaluate_ip.yml
 
-- name: Force cleanup network mounts
+- name: Remove configured network mounts without deleting data
   hosts: all
   become: true
   gather_facts: false
-
   tasks:
-    - name: Lazy unmount SMB shares if stuck
-      ansible.builtin.command:
-        cmd: "umount -l {{ mount_point }}/{{ item.mount_name }}"
-      loop: "{{ smb_domains | default([]) }}"
-      failed_when: false
-      changed_when: true
+    - name: Remove configured SMB shares
+      ansible.builtin.include_role:
+        name: smb_fileshares
+        tasks_from: remove_smb_shares.yml
 
-    - name: Lazy unmount NFS share if stuck
-      ansible.builtin.command:
-        cmd: "umount -l {{ mount_point }}"
-      failed_when: false
-      changed_when: true
-
-    - name: Remove SMB shares from fstab
-      ansible.posix.mount:
-        path: "{{ mount_point }}/{{ item.mount_name }}"
-        fstype: "cifs"
-        state: absent_from_fstab
-      loop: "{{ smb_domains | default([]) }}"
-
-    - name: Remove NFS share from fstab
-      ansible.posix.mount:
-        path: "{{ mount_point }}"
-        fstype: "nfs"
-        state: absent_from_fstab
+    - name: Remove the legacy Lunap root NFS mount
+      ansible.builtin.include_role:
+        name: smb_fileshares
+        tasks_from: remove_verified_share.yml
+      vars:
+        share_target: "{{ mount_point }}"
+        share_source: "{{ legacy_nfs_source | default('192.168.0.236:/') }}"
+        share_types: [nfs, nfs4]

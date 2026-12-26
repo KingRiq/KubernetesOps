@@ -1,0 +1,14 @@
+---
+- name: Verify current mount and fstab entry
+  ansible.builtin.include_tasks: check_share.yml
+
+- name: Unmount the verified network share normally
+  ansible.builtin.command:
+    argv: [umount, "{{ share_target }}"]
+  when: share_mounts.results[0].rc == 0
+
+- name: Remove only the verified fstab entry
+  ansible.posix.mount:
+    path: "{{ share_target }}"
+    state: absent_from_fstab
+  when: share_mounts.results[1].rc == 0

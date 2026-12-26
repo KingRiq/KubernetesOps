@@ -1,43 +1,14 @@
 ---
-# Right now the current use case is as follow:
-# A storage node will mount ALL configured drives to a directory which will be hosted via NFS
-# Refer to the Network Storage Protocol Diagram
 - import_playbook: evaluate_ip.yml
-- name: Mount SMB share on Linux nodes
+
+- name: Mount configured Windows shares
   hosts: all
-  become: yes
-  vars:
-    smb_version: "3.0"
-    fstype: "cifs"
-
+  become: true
+  gather_facts: false
   tasks:
-    - name: Install cifs-utils package
-      package:
-        name: cifs-utils
-        state: present
-
-    - name: Create mount directory
-      file:
-        path: "{{ mount_point }}"
-        state: directory
-        owner: root
-        group: root
-        mode: "0777"
-      when: inventory_hostname == storage_node
-
-    - name: Ensure mount points exist
-      file:
-        path: "{{ mount_point }}/{{ item.mount_name }}"
-        state: directory
-        mode: "0777"
-      loop: "{{ smb_domains }}"
-      when: inventory_hostname == storage_node
-
-    - name: Mount SMB shares
-      mount:
-        path: "{{ mount_point }}/{{ item.mount_name }}"
-        src: "{{ item.smb_share }}"
-        fstype: cifs
-        opts: "username={{ item.smb_username }},password={{ item.smb_password }},domain={{ item.domain }},vers={{ smb_version }},rw,uid=65534,gid=65534,file_mode=0777,dir_mode=0777,noperm"
-        state: "{{ state }}"
-      loop: "{{ smb_domains }}"
+    - name: Configure SMB shares
+      ansible.builtin.include_role:
+        name: smb_fileshares
+        tasks_from: create_smb_shares.yml
+      vars:
+        fileshare_mount_state: "{{ state | default('mounted') }}"
