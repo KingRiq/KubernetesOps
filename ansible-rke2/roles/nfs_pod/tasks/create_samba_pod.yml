@@ -10,7 +10,7 @@
     src: samba.yaml.j2
     dest: /tmp/samba.yaml
     mode: "0644"
-  when: inventory_hostname in groups['control']
+  when: inventory_hostname == (groups['control'] | select('in', ansible_play_hosts) | first | default(''))
 
 - name: Remove old samba deployment if exists
   become: yes
@@ -18,7 +18,7 @@
     /var/lib/rancher/rke2/bin/kubectl -n storage delete deployment samba --ignore-not-found
   environment:
     KUBECONFIG: /etc/rancher/rke2/rke2.yaml
-  when: inventory_hostname in groups['control']
+  when: inventory_hostname == (groups['control'] | select('in', ansible_play_hosts) | first | default(''))
 
 - name: Apply Samba manifest
   become: yes
@@ -26,7 +26,7 @@
     /var/lib/rancher/rke2/bin/kubectl apply -f /tmp/samba.yaml
   environment:
     KUBECONFIG: /etc/rancher/rke2/rke2.yaml
-  when: inventory_hostname in groups['control']
+  when: inventory_hostname == (groups['control'] | select('in', ansible_play_hosts) | first | default(''))
 
 - name: Write SMB credentials (0600)
   copy:
