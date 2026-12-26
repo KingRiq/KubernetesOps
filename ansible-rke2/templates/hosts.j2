@@ -4,10 +4,10 @@
 
 # Control Plane Nodes
 {% for control in groups['control'] %}
-{{ hostvars[control].ansible_host }}  {{ control }}
+{{ hostvars[control].external_address.ip }}  {{ control }}
 {% endfor %}
 
 # Worker Nodes
 {% for worker in groups['workers'] %}
-{{ hostvars[worker].ansible_host }}  {{ worker }}
+{{ hostvars[worker].external_address.ip }}  {{ worker }}
 {% endfor %}
