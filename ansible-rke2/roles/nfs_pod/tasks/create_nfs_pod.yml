@@ -119,7 +119,7 @@
   loop: "{{ nfs_client_mounts }}"
   loop_control:
     label: "{{ item.name }}"
-  when: inventory_hostname not in (nfs_servers | map(attribute='node') | list)
+  when: inventory_hostname != item.node
 
 - name: Mount NFS exports on client VMs
   ansible.posix.mount:
@@ -131,4 +131,4 @@
   loop: "{{ nfs_client_mounts }}"
   loop_control:
     label: "{{ item.name }}"
-  when: inventory_hostname not in (nfs_servers | map(attribute='node') | list)
+  when: inventory_hostname != item.node

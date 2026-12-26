@@ -43,14 +43,17 @@ nfs_servers:
 # Keep the original Lunap path and use sibling mountpoints for other servers.
 nfs_client_mounts:
   - name: Lunap
+    node: l1
     server: "{{ nfs_assigned_ip }}"
     export: /
-    path: "{{ share_path }}"
+    path: "{{ '/mnt/windows/Lunap' if inventory_hostname in (nfs_servers | map(attribute='node') | list) else share_path }}"
   - name: Diana
+    node: d1
     server: 192.168.0.237
     export: /
     path: /mnt/windows/Diana
   - name: Helios
+    node: h1
     server: 192.168.0.238
     export: /
     path: /mnt/windows/Helios
