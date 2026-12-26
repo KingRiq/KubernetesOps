@@ -47,17 +47,21 @@
     state: present
   become: true
 
+- name: Force unmount if still mounted
+  command: umount -f /mnt/windows/share
+  ignore_errors: true
+  when: inventory_hostname not in (nfs_servers | map(attribute='node') | list)
+
 - name: Ensure NFS export directories exist
   file:
-    path: "{{ item.root | default(storage_host_path) }}"
+    path: "{{ item.path }}"
     state: directory
     owner: root
     group: root
-    mode: "0777"
-  loop: "{{ nfs_servers }}"
-  loop_control:
-    label: "{{ item.name }}"
-  when: inventory_hostname == item.node
+    mode: "{{ item.mode | default('0775') }}"
+  loop:
+    - { path: "{{ storage_host_path }}", mode: "0777" }
+  when: inventory_hostname == storage_node
 
 - name: Remove old samba deployment if exists
   become: yes
@@ -86,6 +90,18 @@
   run_once: true
   delegate_to: "{{ (groups['control'] | intersect(ansible_play_hosts)) | first | default(inventory_hostname) }}"
   when: (groups['control'] | intersect(ansible_play_hosts)) | length > 0
+
+- name: Create local share directory
+  file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ ansible_user }}"
+    group: "{{ ansible_user }}"
+    mode: "{{ item.mode | default('0775') }}"
+  loop:
+    - { path: "{{ share_path }}", mode: "0777" }
+  when: inventory_hostname not in (nfs_servers | map(attribute='node') | list)
+  ignore_errors: true
 
 - name: Write SMB credentials (0600)
   copy:
