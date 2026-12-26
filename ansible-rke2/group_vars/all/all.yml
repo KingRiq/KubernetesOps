@@ -23,6 +23,10 @@ rke_ports:
     protocol: tcp   
   - port: 2380    # desc: "etcd peer" }
     protocol: tcp 
+  - port: 7946    # MetalLB memberlist
+    protocol: tcp
+  - port: 7946
+    protocol: udp
   - port: 10256   # desc: "kube-proxy health check" }
     protocol: tcp 
   - port: 80
