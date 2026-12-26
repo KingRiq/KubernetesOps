@@ -131,7 +131,7 @@ all:
     storage_node_ip: 192.168.0.106
     samba_assigned_ip: 192.168.0.235
     nfs_assigned_ip: 192.168.0.236
-    kube_vip_address: 192.168.0.237
+    kube_vip_address: 192.168.0.250
 
 ClusterGroup:
   children:
