@@ -1,6 +1,6 @@
 # MetalLB
 
-The role uses the official Helm repository and a pinned chart version. It runs
+The role uses the official Helm repository and selects the latest stable chart version. It runs
 once per cluster and configures native Layer 2 mode. The chart manages its own
 CRDs, controller, speaker, RBAC and webhook. There is no downloaded native
 manifest to maintain. Standard chart values live in `files/values.yml` and may
@@ -12,7 +12,9 @@ From `ansible-rke2`, with Helm installed and a healthy control plane:
 
     ansible-playbook -i inventory/Galaxia.yml deploy_metallb.yml --limit diana -e ansible_host=192.168.0.99
 
-Change `metallb_chart_version` to upgrade. Leave `metallb_ip_range` empty or set
+Run the playbook again to install or upgrade to the latest stable chart. The
+repository index is refreshed on each run. New releases may contain breaking
+changes, so review upstream release notes before upgrading. Leave `metallb_ip_range` empty or set
 `metallb_manage_networking=false` if another system owns the networking CRs.
 
 For a fresh deployment replacing the old manifest-based installation, first
@@ -33,7 +35,7 @@ by the role. The guard cannot check all external devices or DHCP leases.
 
 ## Future Argo CD management
 
-Use the same repository, chart version, release name, namespace and Helm values
+Use the same repository, release name, namespace and Helm values
 in an Argo CD Application, with the IPAddressPool and L2Advertisement as
 separate Git-managed resources. Stop applying this Ansible role once Argo CD
 takes ownership. Plan the handoff and verify Helm/Argo resource ownership rather

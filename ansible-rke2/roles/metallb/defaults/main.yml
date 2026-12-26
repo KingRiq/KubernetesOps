@@ -2,7 +2,6 @@
 metallb_namespace: metallb-system
 metallb_release_name: metallb
 metallb_chart_repo: https://metallb.github.io/metallb
-metallb_chart_version: "0.16.2"
 metallb_helm_binary: /usr/bin/helm
 metallb_timeout: 10m0s
 
