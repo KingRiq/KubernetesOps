@@ -41,52 +41,129 @@
     state: present
   become: true
 
-- name: Check that the common share directory is not a mount
-  ansible.builtin.command:
-    argv:
-      - findmnt
-      - --mountpoint
-      - "{{ share_path }}"
-      - --noheadings
-  register: share_mount_check
-  changed_when: false
-  failed_when: share_mount_check.rc not in [0, 1]
-
-- name: Require migration of legacy root mount
+- name: Validate existing storage paths without changing them
   any_errors_fatal: true
-  ansible.builtin.assert:
-    that: share_mount_check.rc == 1
-    fail_msg: "Unmount the legacy NFS mount at {{ share_path }} and remove its fstab entry before proceeding. See STORAGE-MIGRATION.md."
+  block:
+    - name: Check the common share directory
+      ansible.builtin.stat:
+        path: "{{ share_path }}"
+        follow: false
+      register: share_directory
 
-- name: Ensure NFS export directories exist
-  file:
-    path: "{{ item.root }}"
-    state: directory
-    owner: root
-    group: root
-    mode: "0777"
-  loop: "{{ nfs_servers }}"
-  loop_control:
-    label: "{{ item.name }}"
-  when: inventory_hostname == item.node
+    - name: Check that the common share directory is not a mount
+      ansible.builtin.command:
+        argv: [findmnt, --mountpoint, "{{ share_path }}", --noheadings]
+      register: share_mount_check
+      changed_when: false
+      failed_when: share_mount_check.rc not in [0, 1]
 
-- name: Check expected local export layout before deploying servers
-  ansible.builtin.stat:
-    path: "{{ item.1.host_path }}"
-  loop: "{{ nfs_servers | subelements('mounts') }}"
-  loop_control:
-    label: "{{ item.1.host_path }}"
-  when: inventory_hostname == item.0.node
-  register: export_layout
+    - name: Require an existing local share directory
+      ansible.builtin.assert:
+        that:
+          - share_directory.stat.isdir | default(false)
+          - share_mount_check.rc == 1
+        fail_msg: "Prepare the local share directory and remove any legacy root mount manually. Nothing will be created."
 
-- name: Require local backing directories to be prepared
-  any_errors_fatal: true
-  ansible.builtin.assert:
-    that: item.stat.isdir | default(false)
-    fail_msg: "Prepare {{ item.item.1.host_path }} before deployment; see STORAGE-MIGRATION.md. Do not create an empty replacement for existing storage."
-  loop: "{{ export_layout.results | rejectattr('skipped', 'defined') | list }}"
-  loop_control:
-    label: "{{ item.item.1.host_path }}"
+    - name: Check all existing storage directories and mountpoints
+      ansible.builtin.stat:
+        path: "{{ item.path }}"
+        follow: false
+      loop: "{{ nfs_client_mounts }}"
+      loop_control:
+        label: "{{ item.path }}"
+      register: share_paths
+
+    - name: Require all mountpoints to already exist
+      ansible.builtin.assert:
+        that: item.stat.isdir | default(false)
+        fail_msg: "Missing directory {{ item.item.path }}. Prepare it manually; no directory will be created."
+      loop: "{{ share_paths.results }}"
+      loop_control:
+        label: "{{ item.item.path }}"
+
+    - name: Check local backing directories
+      ansible.builtin.stat:
+        path: "{{ item.1.host_path }}"
+        follow: false
+      loop: "{{ nfs_servers | selectattr('node', 'equalto', inventory_hostname) | list | subelements('mounts') }}"
+      loop_control:
+        label: "{{ item.1.host_path }}"
+      register: export_layout
+
+    - name: Require local backing directories to exist
+      ansible.builtin.assert:
+        that: item.stat.isdir | default(false)
+        fail_msg: "Missing local backing directory {{ item.item.1.host_path }}. Prepare it manually."
+      loop: "{{ export_layout.results }}"
+      loop_control:
+        label: "{{ item.item.1.host_path }}"
+
+    - name: Check existing nested mount destinations in the export root
+      ansible.builtin.stat:
+        path: "{{ item.0.root }}/{{ item.1.mount_path | regex_replace('^/exports/', '') }}"
+        follow: false
+      loop: "{{ nfs_servers | selectattr('node', 'equalto', inventory_hostname) | list | subelements('mounts') }}"
+      loop_control:
+        label: "{{ item.1.mount_path }}"
+      register: export_destinations
+
+    - name: Require existing nested mount destinations
+      ansible.builtin.assert:
+        that: item.stat.isdir | default(false)
+        fail_msg: "Missing nested export mount destination. Prepare it manually; do not let the container runtime create it."
+      loop: "{{ export_destinations.results }}"
+      loop_control:
+        label: "{{ item.item.1.mount_path }}"
+
+    - name: Verify the physical Lunap disk and nested Apple disk are mounted
+      ansible.builtin.command:
+        argv: [findmnt, --mountpoint, "{{ item.path }}", --noheadings, --output, LABEL,FSTYPE]
+      loop:
+        - { path: "{{ share_path }}/Lunap/Chaos_Cauldron", label: CC }
+        - { path: "{{ share_path }}/Lunap/Chaos_Cauldron/Apple", label: APPLE }
+      register: physical_mount
+      changed_when: false
+      failed_when: physical_mount.rc != 0 or physical_mount.stdout.split() != [item.label, 'xfs']
+      when: inventory_hostname == storage_node
+
+    - name: Check existing remote mountpoints
+      ansible.builtin.command:
+        argv: [findmnt, --mountpoint, "{{ item.path }}", --noheadings, --output, SOURCE,FSTYPE]
+      loop: "{{ nfs_client_mounts }}"
+      loop_control:
+        label: "{{ item.path }}"
+      when: inventory_hostname != item.node
+      register: remote_mounts
+      changed_when: false
+      failed_when: remote_mounts.rc not in [0, 1]
+
+    - name: Reject unexpected filesystems at remote mountpoints
+      ansible.builtin.assert:
+        that:
+          - item.stdout.split() | length == 2
+          - item.stdout.split()[0] == (item.item.server ~ ':' ~ item.item.export)
+          - item.stdout.split()[1] in ['nfs', 'nfs4']
+        fail_msg: "Unexpected mount at {{ item.item.path }}. Unmount it manually after checking its source."
+      loop: "{{ remote_mounts.results | selectattr('rc', 'defined') | selectattr('rc', 'equalto', 0) | list }}"
+      loop_control:
+        label: "{{ item.item.path }}"
+
+    - name: Check unmounted targets for existing content
+      ansible.builtin.command:
+        argv: [find, "{{ item.item.path }}", -mindepth, "1", -maxdepth, "1", -print, -quit]
+      loop: "{{ remote_mounts.results | selectattr('rc', 'defined') | selectattr('rc', 'equalto', 1) | list }}"
+      loop_control:
+        label: "{{ item.item.path }}"
+      register: target_contents
+      changed_when: false
+
+    - name: Reject nonempty mountpoints
+      ansible.builtin.assert:
+        that: item.stdout == ''
+        fail_msg: "Refusing to hide existing content in {{ item.item.item.path }}. Inspect it manually."
+      loop: "{{ target_contents.results }}"
+      loop_control:
+        label: "{{ item.item.item.path }}"
 
 - name: Apply manifest on manager
   become: yes
@@ -107,18 +184,6 @@
     label: "{{ nfs_server.name }}"
   when: inventory_hostname == (groups['control'] | select('in', ansible_play_hosts) | first | default(''))
 
-- name: Create local share directory
-  file:
-    path: "{{ item.path }}"
-    state: directory
-    owner: "{{ ansible_user }}"
-    group: "{{ ansible_user }}"
-    mode: "{{ item.mode | default('0775') }}"
-  loop:
-    - { path: "{{ share_path }}", mode: "0777" }
-  when: inventory_hostname not in (nfs_servers | map(attribute='node') | list)
-  ignore_errors: true
-
 - name: Wait for NFS servers to accept connections
   ansible.builtin.wait_for:
     host: "{{ item.server }}"
@@ -129,13 +194,28 @@
     label: "{{ item.name }}"
   when: inventory_hostname != item.node
 
-- name: Mount NFS exports on client VMs
+- name: Mount NFS on existing empty mountpoints only
+  any_errors_fatal: true
+  ansible.builtin.command:
+    argv:
+      - mount
+      - -t
+      - nfs
+      - -o
+      - "vers=4,rw,_netdev,proto=tcp,hard,intr,nofail,relatime,noacl,async,rsize=32768,wsize=32768,timeo=600"
+      - "{{ item.item.server }}:{{ item.item.export }}"
+      - "{{ item.item.path }}"
+  loop: "{{ remote_mounts.results | selectattr('rc', 'defined') | selectattr('rc', 'equalto', 1) | list }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+
+- name: Persist verified NFS mount configuration
   ansible.posix.mount:
     path: "{{ item.path }}"
     src: "{{ item.server }}:{{ item.export }}"
     fstype: nfs
     opts: "vers=4,rw,_netdev,proto=tcp,hard,intr,nofail,relatime,noacl,async,rsize=32768,wsize=32768,timeo=600"
-    state: mounted
+    state: present
   loop: "{{ nfs_client_mounts }}"
   loop_control:
     label: "{{ item.name }}"

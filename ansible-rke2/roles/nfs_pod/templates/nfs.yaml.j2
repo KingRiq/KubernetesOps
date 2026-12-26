@@ -56,7 +56,7 @@ spec:
         - name: {{ mount.name }}
           hostPath:
             path: {{ mount.host_path | to_json }}
-            type: {{ mount.type | default('Directory') }}
+            type: Directory
 {% endfor %}
         - name: nfs-exports-config
           configMap:

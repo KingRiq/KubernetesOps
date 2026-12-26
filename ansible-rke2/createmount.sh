@@ -77,7 +77,11 @@ mount_drive() {
     echo " Processing $LABEL"
     echo "=========================================="
 
-    mkdir -p "$MP"
+    if [[ ! -d "$MP" || -L "$MP" ]]; then
+        echo "ERROR: Existing mountpoint required: $MP"
+        echo "Prepare it manually. No directory will be created."
+        exit 1
+    fi
 
     # Check if already mounted at target
     local CURRENT_UUID
