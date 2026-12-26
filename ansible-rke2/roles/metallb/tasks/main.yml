@@ -1,201 +1,106 @@
 ---
-- name: Install and configure native MetalLB once per cluster
+- name: Deploy MetalLB once per cluster
   run_once: true
   block:
-    - name: Verify the native manifest namespace
-      ansible.builtin.assert:
-        that:
-          - metallb_namespace == 'metallb-system'
-        fail_msg: The vendored upstream native manifest uses metallb-system.
+    - name: Validate configured MetalLB address reservations
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -c
+          - |
+            import ipaddress
+            import json
+            import sys
 
-    - name: Check MetalLB address reservations before managing networking
-      when: metallb_manage_networking | bool
-      block:
-        - name: Read live Kubernetes nodes
-          kubernetes.core.k8s_info:
-            kubeconfig: "{{ kubeconfig }}"
-            api_version: v1
-            kind: Node
-          register: metallb_nodes
-
-        - name: Read live kube-vip DaemonSet
-          kubernetes.core.k8s_info:
-            kubeconfig: "{{ kubeconfig }}"
-            api_version: apps/v1
-            kind: DaemonSet
-            namespace: kube-system
-            name: kube-vip
-          register: metallb_kube_vip
-
-        - name: Collect reserved node and control-plane addresses
-          ansible.builtin.set_fact:
-            metallb_reserved_ips: >-
-              {{
-                (groups['all'] | map('extract', hostvars, 'external_address')
-                  | select('defined') | map(attribute='ip') | list)
-                + (metallb_nodes.resources | map(attribute='status.addresses')
-                  | flatten | selectattr('type', 'in', ['InternalIP', 'ExternalIP'])
-                  | map(attribute='address') | list)
-                + ([kube_vip_address] if kube_vip_address is defined else [])
-                + (metallb_kube_vip.resources | map(attribute='spec.template.spec.containers')
-                  | flatten | selectattr('env', 'defined') | map(attribute='env') | flatten
-                  | selectattr('name', 'equalto', 'address') | selectattr('value', 'defined')
-                  | map(attribute='value') | list)
-              }}
-
-        - name: Reject any pool overlapping a node or kube-vip address
-          ansible.builtin.command:
-            argv:
-              - python3
-              - -c
-              - |
-                import ipaddress
-                import json
-                import sys
-
-                config = json.load(sys.stdin)
-                ranges = []
-                for entry in config["pools"]:
-                    if "-" in entry:
-                        start, end = map(ipaddress.ip_address, entry.split("-", 1))
-                        if start.version != end.version or start > end:
-                            raise SystemExit(f"Invalid MetalLB range: {entry}")
-                        ranges.append((start, end))
-                    else:
-                        network = ipaddress.ip_network(entry, strict=False)
-                        ranges.append((network.network_address, network.broadcast_address))
-
-                conflicts = set()
+            config = json.load(sys.stdin)
+            for entry in config["ranges"]:
+                if "-" in entry:
+                    start, end = map(ipaddress.ip_address, entry.split("-", 1))
+                    if start.version != end.version or start > end:
+                        raise SystemExit(f"Invalid MetalLB range: {entry}")
+                else:
+                    net = ipaddress.ip_network(entry, strict=False)
+                    start, end = net.network_address, net.broadcast_address
                 for value in config["reserved"]:
-                    address = ipaddress.ip_address(value)
-                    if any(address.version == start.version and start <= address <= end
-                           for start, end in ranges):
-                        conflicts.add(str(address))
-                if conflicts:
-                    raise SystemExit(
-                        "MetalLB pool overlaps node or kube-vip address(es): "
-                        + ", ".join(sorted(conflicts))
-                        + ". Resolve the reservation conflict before managing the pool. "
-                        "For a software-only upgrade, set metallb_manage_networking=false."
-                    )
-            stdin: "{{ {'pools': metallb_ip_range, 'reserved': metallb_reserved_ips} | to_json }}"
-          changed_when: false
-          check_mode: false
-
-    - name: Apply the vendored stable MetalLB native manifest
-      ansible.builtin.command:
-        argv:
-          - "{{ metallb_kubectl }}"
-          - --kubeconfig
-          - "{{ kubeconfig }}"
-          - apply
-          - -f
-          - "-"
-        stdin: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/files/metallb-native.yaml', rstrip=false) }}"
-      register: metallb_apply
-      changed_when: >-
-        ' created' in metallb_apply.stdout or ' configured' in metallb_apply.stdout
-      when: not ansible_check_mode
-
-    - name: Read MetalLB controller Deployment
-      kubernetes.core.k8s_info:
-        kubeconfig: "{{ kubeconfig }}"
-        api_version: apps/v1
-        kind: Deployment
-        namespace: "{{ metallb_namespace }}"
-        name: controller
-      register: metallb_controller
-      when: not ansible_check_mode
-
-    # Older manifests used localhost for controller probes despite not using hostNetwork.
-    # Remove any retained probe host fields when migrating from a merge-patch installation.
-    - name: Clear legacy controller probe host overrides
-      kubernetes.core.k8s:
-        kubeconfig: "{{ kubeconfig }}"
-        state: patched
-        merge_type:
-          - strategic-merge
-        definition:
-          apiVersion: apps/v1
-          kind: Deployment
-          metadata:
-            name: controller
-            namespace: "{{ metallb_namespace }}"
-          spec:
-            template:
-              spec:
-                containers:
-                  - name: controller
-                    livenessProbe:
-                      httpGet:
-                        host: null
-                    readinessProbe:
-                      httpGet:
-                        host: null
-      when:
-        - not ansible_check_mode
-        - metallb_controller.resources | length > 0
-        - >-
-          (metallb_controller.resources[0].spec.template.spec.containers
-           | selectattr('name', 'equalto', 'controller') | first).livenessProbe.httpGet.host is defined
-          or
-          (metallb_controller.resources[0].spec.template.spec.containers
-           | selectattr('name', 'equalto', 'controller') | first).readinessProbe.httpGet.host is defined
-
-    - name: Wait for the complete controller rollout
-      ansible.builtin.command:
-        argv:
-          - "{{ metallb_kubectl }}"
-          - --kubeconfig
-          - "{{ kubeconfig }}"
-          - -n
-          - "{{ metallb_namespace }}"
-          - rollout
-          - status
-          - deployment/controller
-          - "--timeout={{ metallb_rollout_timeout }}"
+                    ip = ipaddress.ip_address(value)
+                    if ip.version == start.version and start <= ip <= end:
+                        raise SystemExit(f"MetalLB range {entry} overlaps reserved IP {ip}")
+        stdin: >-
+          {{
+            {'ranges': metallb_ip_range,
+             'reserved': (groups['all'] | map('extract', hostvars, 'external_address')
+                          | select('defined') | map(attribute='ip') | list)
+                         + ([kube_vip_address] if kube_vip_address is defined else [])}
+            | to_json
+          }}
       changed_when: false
-      when: not ansible_check_mode
-
-    - name: Wait for the complete speaker rollout
-      ansible.builtin.command:
-        argv:
-          - "{{ metallb_kubectl }}"
-          - --kubeconfig
-          - "{{ kubeconfig }}"
-          - -n
-          - "{{ metallb_namespace }}"
-          - rollout
-          - status
-          - daemonset/speaker
-          - "--timeout={{ metallb_rollout_timeout }}"
-      changed_when: false
-      when: not ansible_check_mode
-
-    - name: Wait for ready MetalLB webhook endpoints
-      kubernetes.core.k8s_info:
-        kubeconfig: "{{ kubeconfig }}"
-        api_version: discovery.k8s.io/v1
-        kind: EndpointSlice
-        namespace: "{{ metallb_namespace }}"
-        label_selectors:
-          - kubernetes.io/service-name=metallb-webhook-service
-      register: metallb_webhook
-      until: >-
-        (metallb_webhook.resources | selectattr('endpoints', 'defined')
-          | map(attribute='endpoints') | flatten
-          | selectattr('conditions.ready', 'defined')
-          | selectattr('conditions.ready', 'equalto', true) | list | length) > 0
-      retries: 30
-      delay: 5
-      when: not ansible_check_mode
-
-    - name: Manage MetalLB network configuration
+      check_mode: false
       when:
         - metallb_manage_networking | bool
+        - metallb_ip_range | length > 0
+
+    - name: Create MetalLB namespace with required pod security labels
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig }}"
+        state: present
+        definition:
+          apiVersion: v1
+          kind: Namespace
+          metadata:
+            name: "{{ metallb_namespace }}"
+            labels:
+              pod-security.kubernetes.io/enforce: privileged
+              pod-security.kubernetes.io/audit: privileged
+              pod-security.kubernetes.io/warn: privileged
+
+    - name: Register official MetalLB Helm repository
+      kubernetes.core.helm_repository:
+        binary_path: "{{ metallb_helm_binary }}"
+        name: metallb
+        repo_url: "{{ metallb_chart_repo }}"
+
+    - name: Install or upgrade MetalLB
+      kubernetes.core.helm:
+        binary_path: "{{ metallb_helm_binary }}"
+        kubeconfig: "{{ kubeconfig }}"
+        release_name: "{{ metallb_release_name }}"
+        release_namespace: "{{ metallb_namespace }}"
+        chart_ref: metallb/metallb
+        chart_version: "{{ metallb_chart_version }}"
+        release_state: present
+        release_values: >-
+          {{
+            (lookup('ansible.builtin.file', role_path ~ '/files/values.yml') | from_yaml)
+            | combine(metallb_values, recursive=true)
+          }}
+        update_repo_cache: true
+        wait: true
+        timeout: "{{ metallb_timeout }}"
+
+    - name: Configure MetalLB Layer 2 networking
+      when:
+        - metallb_manage_networking | bool
+        - metallb_ip_range | length > 0
         - not ansible_check_mode
       block:
-        - name: Apply the existing wide IP address pool
+        - name: Wait for the MetalLB webhook service
+          kubernetes.core.k8s_info:
+            kubeconfig: "{{ kubeconfig }}"
+            api_version: discovery.k8s.io/v1
+            kind: EndpointSlice
+            namespace: "{{ metallb_namespace }}"
+            label_selectors:
+              - kubernetes.io/service-name=metallb-webhook-service
+          register: metallb_webhook
+          until: >-
+            (metallb_webhook.resources | selectattr('endpoints', 'defined')
+              | map(attribute='endpoints') | flatten
+              | selectattr('conditions.ready', 'defined')
+              | selectattr('conditions.ready', 'equalto', true) | list | length) > 0
+          retries: 30
+          delay: 5
+
+        - name: Apply MetalLB IP address pool
           kubernetes.core.k8s:
             kubeconfig: "{{ kubeconfig }}"
             state: present
@@ -212,7 +117,7 @@
           retries: 12
           delay: 5
 
-        - name: Apply the existing L2 advertisement
+        - name: Apply MetalLB Layer 2 advertisement
           kubernetes.core.k8s:
             kubeconfig: "{{ kubeconfig }}"
             state: present

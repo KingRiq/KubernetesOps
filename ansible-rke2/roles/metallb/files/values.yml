@@ -1,0 +1,18 @@
+---
+crds:
+  enabled: true
+  validationFailurePolicy: Fail
+
+controller:
+  enabled: true
+
+speaker:
+  enabled: true
+  tolerateMaster: true
+  memberlist:
+    enabled: true
+  frr:
+    enabled: false
+
+frrk8s:
+  enabled: false

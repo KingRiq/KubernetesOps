@@ -1,35 +1,49 @@
 # MetalLB
 
-The native manifest in `files/metallb-native.yaml` is the unmodified upstream
-[v0.16.2 native release](https://github.com/metallb/metallb/blob/v0.16.2/config/manifests/metallb-native.yaml).
-This release includes the ServiceL2Status / ServiceBGPStatus reconciliation fix
-in [#3079](https://github.com/metallb/metallb/pull/3079).
-Use tagged release manifests, not the upstream development branch.
+The role uses the official Helm repository and a pinned chart version. It runs
+once per cluster and configures native Layer 2 mode. The chart manages its own
+CRDs, controller, speaker, RBAC and webhook. There is no downloaded native
+manifest to maintain. Standard chart values live in `files/values.yml` and may
+be overridden through `metallb_values`. Address pools belong in the inventory.
 
-## Upgrade the existing installation
+## Install or upgrade
 
-From the `ansible-rke2` directory, run against one healthy control plane with
-a reachable Ansible management address:
+From `ansible-rke2`, with Helm installed and a healthy control plane:
 
-```sh
-ansible-playbook -i inventory/Galaxia.yml deploy_metallb.yml --limit diana -e ansible_host=192.168.0.99 -e metallb_manage_networking=false
-```
+    ansible-playbook -i inventory/Galaxia.yml deploy_metallb.yml --limit diana -e ansible_host=192.168.0.99
 
-This performs an in-place native upgrade, waits for controller and speaker
-rollouts and ready webhook endpoints, and does not rewrite the live pool or
-L2Advertisement. Allow for brief LoadBalancer connectivity interruptions.
-Do not uninstall MetalLB or delete its CRDs, memberlist Secret or namespace.
+Change `metallb_chart_version` to upgrade. Leave `metallb_ip_range` empty or set
+`metallb_manage_networking=false` if another system owns the networking CRs.
 
-The full role defaults to managing the existing wide pool and validates
-configured and live node IPs plus configured/live kube-vip addresses before
-applying it. Galaxia's current main inventory sets kube-vip to 192.168.0.250,
-which also appears as Pi-hole's static LoadBalancer address in CoreApplications.
-The original wide pool already excludes 192.168.1.250. Verify the live VIP
-and resolve that reservation conflict separately before using network-management
-mode; the software-only upgrade does not change the VIP or address allocations.
-Keep DHCP and any other non-Kubernetes static IPs outside the pool as well.
+For a fresh deployment replacing the old manifest-based installation, first
+back up its configuration and remove the old installation yourself during a
+maintenance window. Do not run two MetalLB installations concurrently.
+Removing MetalLB can interrupt every LoadBalancer endpoint, including NFS.
+Record the existing allocations before removal; deleting its CRDs destroys
+their custom resources. The role does not automatically uninstall or adopt
+legacy installations.
 
-After the upgrade, verify the controller and speaker versions, the allocated
-LoadBalancer addresses, and repeat the 15-second API request-counter comparison
-for servicel2statuses. A stable release reduces risk, but live verification is
-needed to confirm the reconciliation storm is resolved.
+The Galaxia inventory retains the wide address pool. Before configuring it,
+check the actual node, DHCP and kube-vip addresses. The role rejects overlaps
+with reserved inventory node addresses and the configured kube-vip. The current
+inventory has kube-vip at 192.168.0.250, also requested by Pi-hole in
+CoreApplications; resolve that conflict before applying the full role. The
+original pool already excludes 192.168.1.250. No VIP or service is renumbered
+by the role. The guard cannot check all external devices or DHCP leases.
+
+## Future Argo CD management
+
+Use the same repository, chart version, release name, namespace and Helm values
+in an Argo CD Application, with the IPAddressPool and L2Advertisement as
+separate Git-managed resources. Stop applying this Ansible role once Argo CD
+takes ownership. Plan the handoff and verify Helm/Argo resource ownership rather
+than uninstalling a Helm release from underneath Argo-managed resources.
+
+## Verification
+
+    helm -n metallb-system status metallb
+    kubectl -n metallb-system get deploy,ds,pods
+    kubectl get svc -A -o wide
+    kubectl top pods -n kube-system | grep -E 'kube-apiserver|etcd-'
+
+Check that ServiceL2Status API create/delete traffic has returned to normal.
