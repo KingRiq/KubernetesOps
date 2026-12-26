@@ -43,11 +43,6 @@ spec:
               mountPath: {{ mount.mount_path | to_json }}
               mountPropagation: HostToContainer
 {% endfor %}
-{% for mount in nfs_server.mounts | default([]) %}
-            - name: check-{{ mount.name }}-target
-              mountPath: /run/nfs-export-check/{{ mount.name }}
-              readOnly: true
-{% endfor %}
             - name: nfs-exports-config
               mountPath: /etc/exports   
               subPath: exports          
@@ -61,12 +56,6 @@ spec:
         - name: {{ mount.name }}
           hostPath:
             path: {{ mount.host_path | to_json }}
-            type: Directory
-{% endfor %}
-{% for mount in nfs_server.mounts | default([]) %}
-        - name: check-{{ mount.name }}-target
-          hostPath:
-            path: {{ (nfs_server.root ~ '/' ~ (mount.mount_path | regex_replace('^/exports/', ''))) | to_json }}
             type: Directory
 {% endfor %}
         - name: nfs-exports-config

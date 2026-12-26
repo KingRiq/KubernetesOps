@@ -96,8 +96,6 @@ spec:
         app: samba
     spec:
       hostNetwork: true
-      nodeSelector:
-        kubernetes.io/hostname: {{ storage_node }}
       dnsPolicy: ClusterFirst                            # no hostNetwork when using a Service
       containers:
         - name: samba
@@ -156,7 +154,7 @@ spec:
   type: LoadBalancer
   loadBalancerIP: {{ samba_assigned_ip }}
   selector:
-    app: smb
+    app: samba
   ports:
     - name: smb
       port: 445

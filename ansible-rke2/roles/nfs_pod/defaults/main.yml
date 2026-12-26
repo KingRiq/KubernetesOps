@@ -19,9 +19,6 @@ nfs_servers:
     root: "{{ share_path }}/Lunap"
     ip: "{{ nfs_assigned_ip }}"
     mounts:
-      - name: nfs-crystal
-        host_path: /mnt/windows/share/Lunap/Crystal_Tokyo
-        mount_path: /exports/Crystal_Tokyo
       - name: nfs-chaos
         host_path: /mnt/windows/share/Lunap/Chaos_Cauldron
         mount_path: /exports/Chaos_Cauldron
@@ -29,24 +26,21 @@ nfs_servers:
     node: d1
     root: "{{ share_path }}/Diana"
     ip: 192.168.0.237
-    mounts:
-      - name: nfs-diana
-        host_path: /mnt/windows/share/Diana/Diana
-        mount_path: /exports/Diana
+    mounts: []
   - name: helios-nfs-server
     node: h1
-    root: "{{ share_path }}/Galaxia"
+    root: "{{ share_path }}/Helios"
     ip: 192.168.0.238
-    mounts:
-      - name: nfs-chaos
-        host_path: /mnt/windows/share/Galaxia/Galaxia
-        mount_path: /exports/Chaos_Cauldron
+    mounts: []
+
+# Crystal_Tokyo is a separate Windows mount directly under share, not an NFS export.
+nfs_mount_options: "vers=4,rw,_netdev,proto=tcp,hard,intr,nofail,relatime,noacl,async,rsize=32768,wsize=32768,timeo=600"
 
 # VM-side network mounts; independent of physical disk mounting.
 # Every host uses the same local parent directory; never mount NFS over share.
 nfs_client_mounts:
   - name: Lunap
-    node: l1
+    node: "{{ storage_node }}"
     server: "{{ nfs_assigned_ip }}"
     export: /
     path: "{{ share_path }}/Lunap"
@@ -59,4 +53,4 @@ nfs_client_mounts:
     node: h1
     server: 192.168.0.238
     export: /
-    path: "{{ share_path }}/Galaxia"
+    path: "{{ share_path }}/Helios"
