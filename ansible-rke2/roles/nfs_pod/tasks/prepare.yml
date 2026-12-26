@@ -1,0 +1,49 @@
+---
+- name: Gather installed RPM packages
+  ansible.builtin.package_facts:
+    manager: rpm
+
+- name: Install missing NFS and CIFS client utilities
+  ansible.builtin.dnf:
+    name: "{{ nfs_client_packages | difference(ansible_facts.packages.keys() | list) }}"
+    state: present
+  when: nfs_client_packages | difference(ansible_facts.packages.keys() | list) | length > 0
+
+- name: Ensure NFS and SMB firewall ports are open
+  ansible.posix.firewalld:
+    zone: "{{ nfs_firewall_zone }}"
+    port: "{{ item }}"
+    permanent: true
+    immediate: true
+    state: enabled
+  loop: "{{ nfs_firewall_ports }}"
+
+- name: Verify storage backing paths are local
+  ansible.builtin.command:
+    argv:
+      - /bin/bash
+      - -c
+      - |
+        set -eu
+        path="$1"
+        while [ ! -e "$path" ]; do
+          path="$(dirname "$path")"
+        done
+        fstype="$(findmnt --noheadings --output FSTYPE --target "$path")"
+        case "$fstype" in
+          nfs|nfs4|cifs|smb3|smbfs|fuse.sshfs)
+            echo "Refusing to prepare a local NFS export on a remote mount: $1 ($fstype)" >&2
+            exit 1
+            ;;
+        esac
+      - --
+      - "{{ item }}"
+  changed_when: false
+  check_mode: false
+  loop: "{{ nfs_server_directories[inventory_hostname] | default([]) }}"
+
+- name: Ensure local NFS backing directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+  loop: "{{ nfs_server_directories[inventory_hostname] | default([]) }}"

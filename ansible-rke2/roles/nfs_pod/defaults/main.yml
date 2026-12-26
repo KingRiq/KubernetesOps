@@ -1,13 +1,21 @@
-storage_node_ip: "{{ hostvars[storage_node].external_address.ip }}"
-manifest_remote_path: "/tmp/storage.yaml"
-samba_assigned_ip: 192.168.0.235
-nfs_assigned_ip: 192.168.0.236
-share_path: /mnt/windows/share
-nfs_export_path: /exports
-nfs_ports:
-  - port: 2049 # NFSv4
-    protocol: tcp
-  - port: 2049 # NFSv4
-    protocol: udp
-  - port: 445 # SMB
-    protocol: tcp
+---
+nfs_client_packages:
+  - nfs-utils
+  - cifs-utils
+
+# Set per inventory: node hostname -> local backing directories.
+nfs_server_directories: {}
+
+# MetalLB may announce these services from any cluster node.
+nfs_firewall_zone: public
+nfs_firewall_ports:
+  - 2049/tcp
+  - 445/tcp
+
+# Optional host-level NFS mount, separate from Kubernetes PVC mounts.
+# Enable only after the Argo CD-managed NFS service is ready.
+nfs_mount_host_share: false
+nfs_host_share_path: /mnt/windows/share
+nfs_host_share_server: "{{ nfs_assigned_ip | default('') }}"
+nfs_host_share_export: /
+nfs_host_share_options: "vers=4.1,rw,_netdev,proto=tcp,hard,nofail,noatime,timeo=600,retrans=2"

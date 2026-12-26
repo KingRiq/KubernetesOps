@@ -1,0 +1,41 @@
+---
+- name: Verify a host NFS server is configured
+  ansible.builtin.assert:
+    that:
+      - nfs_host_share_server | length > 0
+    fail_msg: Configure nfs_host_share_server before enabling host share mounts.
+
+- name: Check existing mount at the requested host share path
+  ansible.builtin.command:
+    argv:
+      - findmnt
+      - --noheadings
+      - --output
+      - SOURCE
+      - --mountpoint
+      - "{{ nfs_host_share_path }}"
+  register: nfs_existing_mount
+  changed_when: false
+  failed_when: nfs_existing_mount.rc not in [0, 1]
+  check_mode: false
+
+- name: Refuse to replace an unrelated live mount
+  ansible.builtin.assert:
+    that:
+      - nfs_existing_mount.rc == 1 or nfs_existing_mount.stdout | trim == nfs_host_share_server ~ ':' ~ nfs_host_share_export
+    fail_msg: The host share path already has a different mount. Resolve it manually.
+
+- name: Wait for the Argo CD-managed NFS service
+  ansible.builtin.wait_for:
+    host: "{{ nfs_host_share_server }}"
+    port: 2049
+    timeout: 60
+  when: not ansible_check_mode
+
+- name: Mount the optional host share
+  ansible.posix.mount:
+    path: "{{ nfs_host_share_path }}"
+    src: "{{ nfs_host_share_server }}:{{ nfs_host_share_export }}"
+    fstype: nfs
+    opts: "{{ nfs_host_share_options }}"
+    state: mounted

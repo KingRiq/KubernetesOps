@@ -1,6 +1,11 @@
 ---
-- include_tasks: create_nfs_pod.yml
-  when: state == 'present'
+- name: Prepare hosts for Argo CD-managed NFS and Samba
+  ansible.builtin.import_tasks: prepare.yml
+  when: state | default('present') == 'present'
 
-# - include_tasks: uninstall_rke2.yml
-#   when: state == 'absent'
+- name: Mount the optional host NFS share on client nodes
+  ansible.builtin.import_tasks: mount.yml
+  when:
+    - state | default('present') == 'present'
+    - nfs_mount_host_share | bool
+    - inventory_hostname not in nfs_server_directories

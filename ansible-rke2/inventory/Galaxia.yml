@@ -132,6 +132,16 @@ all:
       - "192.168.0.252-192.168.1.249"
       - "192.168.1.251-192.168.255.254"
     storage_node: l1
+    # Local backing directories for the Argo CD-managed NFS servers.
+    nfs_server_directories:
+      l1:
+        - /mnt/windows/share
+      d1:
+        - /mnt/windows/share
+        - /mnt/windows/share/Diana
+      h1:
+        - /mnt/windows/share
+        - /mnt/windows/share/Galaxia
     storage_node_ip: 192.168.0.106
     samba_assigned_ip: 192.168.0.235
     nfs_assigned_ip: 192.168.0.236

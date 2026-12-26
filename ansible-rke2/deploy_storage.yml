@@ -1,7 +1,9 @@
+---
 - import_playbook: evaluate_ip.yml
-- name: Deploy NFS PV/PVC
+
+- name: Prepare storage hosts and NFS clients
   hosts: ClusterGroup
-  become: yes
-  gather_facts: no
+  become: true
+  gather_facts: false
   roles:
     - nfs_pod
