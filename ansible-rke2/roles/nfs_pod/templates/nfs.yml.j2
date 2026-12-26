@@ -1,0 +1,97 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nfs-exports
+  namespace: {{ nfs_namespace }}
+data:
+  exports: |
+    /exports *({{ nfs_export_options }})
+{% for server in nfs_servers %}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ server.name }}
+  namespace: {{ nfs_namespace }}
+  annotations:
+    reloader.stakater.com/auto: "true"
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: {{ server.name }}
+  template:
+    metadata:
+      labels:
+        app: {{ server.name }}
+      annotations:
+        checksum/exports: {{ nfs_export_options | hash('sha256') | to_json }}
+    spec:
+      dnsPolicy: ClusterFirst
+      nodeSelector:
+        kubernetes.io/hostname: {{ server.node | to_json }}
+      containers:
+        - name: nfs
+          image: {{ nfs_server_image | to_json }}
+          securityContext:
+            privileged: true
+          env:
+            - name: SHARED_DIRECTORY
+              value: /exports
+          ports:
+            - name: nfs
+              containerPort: 2049
+              protocol: TCP
+          readinessProbe:
+            tcpSocket:
+              port: 2049
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          resources: {{ nfs_workload_resources | to_json }}
+          volumeMounts:
+            - name: nfs-root
+              mountPath: /exports
+              mountPropagation: HostToContainer
+{% for m in server.mounts | default([]) %}
+            - name: nfs-{{ m.name }}
+              mountPath: {{ m.export_path | to_json }}
+              mountPropagation: HostToContainer
+{% endfor %}
+            - name: nfs-exports-config
+              mountPath: /etc/exports
+              subPath: exports
+              readOnly: true
+      volumes:
+        - name: nfs-root
+          hostPath:
+            path: {{ server.root | to_json }}
+            type: Directory
+{% for m in server.mounts | default([]) %}
+        - name: nfs-{{ m.name }}
+          hostPath:
+            path: {{ m.host_path | to_json }}
+            type: Directory
+{% endfor %}
+        - name: nfs-exports-config
+          configMap:
+            name: nfs-exports
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ server.name }}
+  namespace: {{ nfs_namespace }}
+spec:
+  type: LoadBalancer
+  loadBalancerIP: {{ server.address | to_json }}
+  selector:
+    app: {{ server.name }}
+  ports:
+    - name: nfs
+      port: 2049
+      targetPort: 2049
+      protocol: TCP
+{% endfor %}

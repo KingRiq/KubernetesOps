@@ -1,0 +1,16 @@
+---
+- name: Prepare local storage and client dependencies
+  ansible.builtin.import_tasks: prepare.yml
+  when:
+    - state | default('present') == 'present'
+    - nfs_host_phase == 'prepare'
+
+- name: Mount NFS on client VMs
+  ansible.builtin.import_tasks: mount.yml
+  when:
+    - state | default('present') == 'present'
+    - nfs_host_phase == 'mount'
+    - nfs_mount_host_share | bool
+    - inventory_hostname not in nfs_server_directories
+    - inventory_hostname not in (nfs_servers | default([]) | map(attribute='node') | list)
+    - inventory_hostname != (nfs_samba_node | default(''))

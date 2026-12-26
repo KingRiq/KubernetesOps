@@ -1,0 +1,17 @@
+{% for claim in nfs_external_claims %}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ claim.name }}
+  namespace: {{ nfs_namespace }}
+  labels:
+    dir: {{ claim.directory | to_json }}
+spec:
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: {{ claim.capacity | to_json }}
+  storageClassName: {{ nfs_external_storage_class | to_json }}
+{% endfor %}

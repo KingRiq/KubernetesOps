@@ -25,14 +25,14 @@
       - nfs_existing_mount.rc == 1 or nfs_existing_mount.stdout | trim == nfs_host_share_server ~ ':' ~ nfs_host_share_export
     fail_msg: The host share path already has a different mount. Resolve it manually.
 
-- name: Wait for the Argo CD-managed NFS service
+- name: Wait for the deployed NFS service
   ansible.builtin.wait_for:
     host: "{{ nfs_host_share_server }}"
     port: 2049
-    timeout: 60
+    timeout: 180
   when: not ansible_check_mode
 
-- name: Mount the optional host share
+- name: Mount the NFS host share
   ansible.posix.mount:
     path: "{{ nfs_host_share_path }}"
     src: "{{ nfs_host_share_server }}:{{ nfs_host_share_export }}"

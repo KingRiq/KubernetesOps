@@ -1,11 +1,79 @@
 ---
-- name: Prepare hosts for Argo CD-managed NFS and Samba
-  ansible.builtin.import_tasks: prepare.yml
+- name: Deploy storage servers once per cluster
+  run_once: true
   when: state | default('present') == 'present'
+  block:
+    - name: Validate configured server names and addresses
+      ansible.builtin.assert:
+        that:
+          - nfs_servers | length > 0
+          - (nfs_servers | map(attribute='name') | list | unique | length) == (nfs_servers | length)
+          - (nfs_servers | map(attribute='address') | list | unique | length) == (nfs_servers | length)
+          - (nfs_servers | map(attribute='node') | list | unique | length) == (nfs_servers | length)
+          - not (nfs_samba_enabled | bool) or (nfs_samba_node | length > 0 and samba_assigned_ip is defined)
+        fail_msg: Configure unique NFS server names, nodes and addresses in inventory.
 
-- name: Mount the optional host NFS share on client nodes
-  ansible.builtin.import_tasks: mount.yml
-  when:
-    - state | default('present') == 'present'
-    - nfs_mount_host_share | bool
-    - inventory_hostname not in nfs_server_directories
+    - name: Create storage namespace
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig }}"
+        state: present
+        definition:
+          apiVersion: v1
+          kind: Namespace
+          metadata:
+            name: "{{ nfs_namespace }}"
+            labels:
+              pod-security.kubernetes.io/enforce: privileged
+
+    - name: Apply NFS server workloads and services
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig }}"
+        state: present
+        definition: "{{ lookup('ansible.builtin.template', 'nfs.yml.j2') | from_yaml_all | list }}"
+
+    - name: Apply Samba workload and service
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig }}"
+        state: present
+        definition: "{{ lookup('ansible.builtin.template', 'samba.yml.j2') | from_yaml_all | list }}"
+      when: nfs_samba_enabled | bool
+
+    - name: Apply existing external storage claims without waiting for provisioning
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig }}"
+        state: present
+        definition: "{{ lookup('ansible.builtin.template', 'claims.yml.j2') | from_yaml_all | list }}"
+      when: nfs_external_claims | length > 0
+
+    - name: Wait for each NFS deployment to finish rolling out
+      ansible.builtin.command:
+        argv:
+          - "{{ nfs_kubectl }}"
+          - --kubeconfig
+          - "{{ kubeconfig }}"
+          - -n
+          - "{{ nfs_namespace }}"
+          - rollout
+          - status
+          - "deployment/{{ item.name }}"
+          - "--timeout={{ nfs_rollout_timeout }}"
+      loop: "{{ nfs_servers }}"
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Wait for Samba deployment to finish rolling out
+      ansible.builtin.command:
+        argv:
+          - "{{ nfs_kubectl }}"
+          - --kubeconfig
+          - "{{ kubeconfig }}"
+          - -n
+          - "{{ nfs_namespace }}"
+          - rollout
+          - status
+          - deployment/samba
+          - "--timeout={{ nfs_rollout_timeout }}"
+      changed_when: false
+      when:
+        - nfs_samba_enabled | bool
+        - not ansible_check_mode

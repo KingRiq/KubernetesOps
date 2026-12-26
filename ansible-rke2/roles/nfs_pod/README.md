@@ -1,35 +1,11 @@
-# NFS host preparation
+# nfs_pod
 
-The NFS servers and Samba are already deployed by the Argo CD Application
-`nfs` in KingRiq/CoreApplications (applications/NFS_Server). This role
-prepares Linux hosts only; it does not apply or delete Kubernetes workloads,
-Services, PVs, PVCs, or ConfigMaps. It runs before Argo CD bootstrap without
-depending on a running NFS service.
-
-The role installs missing NFS/CIFS client packages, opens NFSv4/SMB TCP ports
-and prepares local backing paths configured in the inventory. It refuses
-to prepare storage paths backed by a network filesystem. It does not
-force-unmount existing shares, modify ownership/permissions of existing
-directories, or mount external disks. The separate createmount playbook
-continues to manage the external disks on l1.
-
-Galaxia has three NFS storage hosts (l1, d1, h1). The storage group remains
-unchanged because the external-drive mount script is specific to l1.
+Deploys the NFSv4 server pods and Samba directly through Kubernetes, independently of Argo CD. Server names, placement, backing paths, IPs, optional external claims, and Samba mounts are configured in inventory. The current Galaxia endpoints and export aliases match CoreApplications. Recreate avoids overlapping server pods on one host. The server role waits for all workloads to roll out; client mounts run in the final play. External PVCs may remain Pending until their provisioner is installed; neither server depends on those claims. Existing legacy unused Samba PV/PVC and axion claims are not deleted or recreated.
 
 Run from ansible-rke2:
 
     ansible-playbook -i inventory/Galaxia.yml deploy_storage.yml -e state=present
 
-Host-level NFS mounting is optional and disabled by default. Kubernetes NFS
-PVs do not need a host-level share mount. If desired, run the role again
-after the Argo CD NFS application is healthy:
+The full rke2.yml invokes the same three-stage playbook before installing Argo CD. Do not have Argo CD and Ansible simultaneously reconcile divergent versions of these resources; the names are intentionally aligned for later handoff. No new Helm chart or downloaded manifest is required. Existing storage data and mounts are not deleted. The role retains current export options (including async and no_root_squash) and container images; these are configurable. Verify external disk mounts and existing data before deploying. For fresh standalone clusters, install the NFS provisioner separately if dynamic PVCs are needed.
 
-    ansible-playbook -i inventory/Galaxia.yml deploy_storage.yml -e state=present -e nfs_mount_host_share=true
-
-This mounts the configured NFS service on client nodes only, never on
-l1, d1 or h1. Existing unrelated mounts are not replaced. Existing host
-mounts/fstab entries from the old role are not removed automatically.
-If any storage host still has an old network mount at its backing path,
-inspect it and migrate it manually before running host preparation.
-
-The old NFS provisioner role is separate and is not changed by this PR.
+The two roles are nfs_host (prepare and mount) and nfs_pod (Kubernetes deployments).

@@ -42,6 +42,10 @@
   check_mode: false
   loop: "{{ nfs_server_directories[inventory_hostname] | default([]) }}"
 
+- name: Prepare the external data disks on configured storage hosts
+  ansible.builtin.script: "{{ playbook_dir }}/createmount.sh"
+  when: inventory_hostname in nfs_external_disk_nodes
+
 - name: Ensure local NFS backing directories exist
   ansible.builtin.file:
     path: "{{ item }}"

@@ -1,0 +1,148 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: samba-config
+  namespace: {{ nfs_namespace }}
+data:
+  smb.conf: |
+    [global]
+      server role = standalone server
+      security = user
+      map to guest = Bad User
+      guest account = nobody
+
+      # Prefer SMB3
+      server min protocol = SMB3
+      server max protocol = SMB3_11
+      server signing = auto
+      smb encrypt = off
+
+      log file = /var/log/samba/log.%m
+      max log size = 1000
+
+      # ---- WRITE SPEED IMPORTANT ----
+      strict sync = no
+      sync always = no
+
+      # Async I/O helps with lots of small writes
+      aio read size = 1
+      aio write size = 1
+
+      # Helps large file transfers
+      use sendfile = yes
+      min receivefile size = 16384
+
+    [CloudData]
+      path = /data/share
+      browseable = yes
+      read only = no
+      guest ok = yes
+      guest only = yes
+      public = yes
+
+      force user = {{ nfs_samba_user }}
+      force group = {{ nfs_samba_group }}
+      create mask = 0777
+      directory mask = 0777
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: samba
+  namespace: {{ nfs_namespace }}
+  annotations:
+    reloader.stakater.com/auto: "true"
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: samba
+  template:
+    metadata:
+      labels:
+        app: samba
+      annotations:
+        checksum/config: {{ (nfs_samba_user ~ ':' ~ nfs_samba_group ~ ':' ~ (lookup('ansible.builtin.template', 'samba-config.yml.j2'))) | hash('sha256') | to_json }}
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      nodeSelector:
+        kubernetes.io/hostname: {{ nfs_samba_node | to_json }}
+      containers:
+        - name: samba
+          image: {{ nfs_samba_image | to_json }}
+          securityContext:
+            privileged: true
+          lifecycle:
+            preStop:
+              exec:
+                command: ["/bin/sh", "-c", "smbcontrol all shutdown"]
+          env:
+            - name: SAMBA_LOG_LEVEL
+              value: "3"
+          ports:
+            - name: smb
+              containerPort: 445
+              protocol: TCP
+          readinessProbe:
+            tcpSocket:
+              port: 445
+            initialDelaySeconds: 30
+            periodSeconds: 5
+          resources: {{ nfs_workload_resources | to_json }}
+          volumeMounts:
+            - name: smb-conf
+              mountPath: /etc/samba
+            - name: user
+              mountPath: /etc/passwd
+            - name: group
+              mountPath: /etc/group
+            - name: data
+              mountPath: /data/share
+              mountPropagation: HostToContainer
+{% for m in nfs_samba_mounts %}
+            - name: {{ m.name }}
+              mountPath: {{ m.mount_path | to_json }}
+              mountPropagation: HostToContainer
+{% endfor %}
+      volumes:
+        - name: smb-conf
+          configMap:
+            name: samba-config
+        - name: data
+          hostPath:
+            path: {{ nfs_samba_root | to_json }}
+            type: Directory
+{% for m in nfs_samba_mounts %}
+        - name: {{ m.name }}
+          hostPath:
+            path: {{ m.host_path | to_json }}
+            type: Directory
+{% endfor %}
+        - name: user
+          hostPath:
+            path: /etc/passwd
+            type: File
+        - name: group
+          hostPath:
+            path: /etc/group
+            type: File
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: smb-server
+  namespace: {{ nfs_namespace }}
+spec:
+  type: LoadBalancer
+  loadBalancerIP: {{ samba_assigned_ip | to_json }}
+  selector:
+    app: samba
+  ports:
+    - name: smb
+      port: 445
+      targetPort: 445
+      protocol: TCP

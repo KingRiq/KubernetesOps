@@ -5,5 +5,25 @@
   hosts: ClusterGroup
   become: true
   gather_facts: false
+  any_errors_fatal: true
   roles:
-    - nfs_pod
+    - role: nfs_host
+      vars:
+        nfs_host_phase: prepare
+
+- name: Deploy NFS and Samba servers
+  hosts: control
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  roles:
+    - role: nfs_pod
+
+- name: Mount NFS shares on client VMs
+  hosts: ClusterGroup
+  become: true
+  gather_facts: false
+  roles:
+    - role: nfs_host
+      vars:
+        nfs_host_phase: mount

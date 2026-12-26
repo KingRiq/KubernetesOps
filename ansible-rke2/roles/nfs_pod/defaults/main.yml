@@ -1,21 +1,25 @@
 ---
-nfs_client_packages:
-  - nfs-utils
-  - cifs-utils
+nfs_namespace: storage
+nfs_servers: []
+nfs_server_image: itsthenetwork/nfs-server-alpine:latest
+nfs_export_options: "rw,fsid=0,async,no_subtree_check,insecure,no_root_squash,crossmnt"
+nfs_workload_resources:
+  requests:
+    cpu: 500m
+    memory: 1Gi
+  limits:
+    cpu: "4"
+    memory: 4Gi
 
-# Set per inventory: node hostname -> local backing directories.
-nfs_server_directories: {}
+nfs_samba_enabled: false
+nfs_samba_image: dperson/samba:latest
+nfs_samba_node: ""
+nfs_samba_root: /mnt/windows/share
+nfs_samba_mounts: []
+nfs_samba_user: rocky9
+nfs_samba_group: rocky9
+nfs_external_claims: []
+nfs_external_storage_class: external-host
 
-# MetalLB may announce these services from any cluster node.
-nfs_firewall_zone: public
-nfs_firewall_ports:
-  - 2049/tcp
-  - 445/tcp
-
-# Optional host-level NFS mount, separate from Kubernetes PVC mounts.
-# Enable only after the Argo CD-managed NFS service is ready.
-nfs_mount_host_share: false
-nfs_host_share_path: /mnt/windows/share
-nfs_host_share_server: "{{ nfs_assigned_ip | default('') }}"
-nfs_host_share_export: /
-nfs_host_share_options: "vers=4.1,rw,_netdev,proto=tcp,hard,nofail,noatime,timeo=600,retrans=2"
+nfs_kubectl: /var/lib/rancher/rke2/bin/kubectl
+nfs_rollout_timeout: 600s

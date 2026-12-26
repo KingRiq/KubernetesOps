@@ -132,16 +132,64 @@ all:
       - "192.168.0.252-192.168.1.249"
       - "192.168.1.251-192.168.255.254"
     storage_node: l1
-    # Local backing directories for the Argo CD-managed NFS servers.
+    # Physical disks are prepared before the Kubernetes workloads start.
+    nfs_external_disk_nodes:
+      - l1
     nfs_server_directories:
       l1:
         - /mnt/windows/share
+        - /mnt/windows/share/Chaos_Cauldron
+        - /mnt/windows/share/Crystal_Tokyo
+        - /mnt/windows/share/Silver_Millenium
       d1:
         - /mnt/windows/share
         - /mnt/windows/share/Diana
       h1:
         - /mnt/windows/share
         - /mnt/windows/share/Galaxia
+    nfs_servers:
+      - name: lunap-nfs-server
+        node: l1
+        address: 192.168.0.236
+        root: /mnt/windows/share
+        mounts:
+          - name: chaos
+            host_path: /mnt/windows/share/Chaos_Cauldron
+            export_path: /exports/Chaos_Cauldron
+      - name: diana-nfs-server
+        node: d1
+        address: 192.168.0.237
+        root: /mnt/windows/share
+        mounts:
+          - name: diana
+            host_path: /mnt/windows/share/Diana
+            export_path: /exports/Diana
+      - name: helios-nfs-server
+        node: h1
+        address: 192.168.0.238
+        root: /mnt/windows/share
+        mounts:
+          - name: chaos
+            host_path: /mnt/windows/share/Galaxia
+            export_path: /exports/Chaos_Cauldron
+    nfs_samba_enabled: true
+    nfs_samba_node: l1
+    nfs_samba_root: /mnt/windows/share
+    nfs_samba_mounts:
+      - name: artemis-host
+        host_path: /mnt/windows/share/Crystal_Tokyo
+        mount_path: /data/share/Crystal_Tokyo
+      - name: luna-host
+        host_path: /mnt/windows/share/Silver_Millenium
+        mount_path: /data/share/Silver_Millenium
+    nfs_external_claims:
+      - name: artemis
+        directory: Crystal_Tokyo
+        capacity: 1Ti
+      - name: luna
+        directory: Silver_Millenium
+        capacity: 1Ti
+    nfs_mount_host_share: true
     storage_node_ip: 192.168.0.106
     samba_assigned_ip: 192.168.0.235
     nfs_assigned_ip: 192.168.0.236
