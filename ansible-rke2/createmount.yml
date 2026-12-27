@@ -1,7 +1,7 @@
 ---
 
 - import_playbook: evaluate_ip.yml
-- name: Create mount point and run script
+- name: Mount existing physical drives
   hosts: storage
   become: true
   gather_facts: false
@@ -19,6 +19,7 @@
       ansible.builtin.command:
         cmd: "{{ script_path }}"
       register: script_result
+      changed_when: "'CHANGED:' in script_result.stdout"
 
     - name: Show script output
       ansible.builtin.debug:

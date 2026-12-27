@@ -14,6 +14,11 @@ MOUNTPOINTS=(
     "/mnt/windows/share/Lunap/Chaos_Cauldron/Apple"
 )
 
+LEGACY_MOUNTPOINTS=(
+    "/mnt/windows/share/Chaos_Cauldron"
+    "/mnt/windows/share/Chaos_Cauldron/Apple"
+)
+
 echo "=========================================="
 echo " Chaos Cauldron XFS Mount Setup"
 echo "=========================================="
@@ -62,6 +67,59 @@ if [[ "${UUIDS[0]}" == "${UUIDS[1]}" ]]; then
     exit 1
 fi
 
+# Find only known old or intended mount locations. Never relocate an
+# unexpected mount, or unmount a filesystem we have not identified.
+declare -a ACTIVE_MOUNTS
+for i in "${!LABELS[@]}"; do
+    active="$(findmnt -rn -S "${DEVICES[$i]}" -o TARGET)" || {
+        rc=$?
+        if [[ "$rc" -ne 1 ]]; then exit "$rc"; fi
+        active=""
+    }
+    case "$active" in
+        ""|"${MOUNTPOINTS[$i]}"|"${LEGACY_MOUNTPOINTS[$i]}") ;;
+        *) echo "ERROR: Unexpected mount location for ${LABELS[$i]}: $active"; exit 1 ;;
+    esac
+    if [[ -n "$active" ]]; then
+        actual="$(findmnt -rn -M "$active" -o UUID)"
+        [[ "$actual" == "${UUIDS[$i]}" ]] || {
+            echo "ERROR: Unexpected filesystem at $active"; exit 1;
+        }
+    fi
+    ACTIVE_MOUNTS[$i]="$active"
+done
+
+# Check the new parent before unmounting anything. The Apple directory
+# is inside CC, so inspect it only once CC is at its intended location.
+parent="${MOUNTPOINTS[0]}"
+if [[ ! -d "$parent" || -L "$parent" || "$(realpath -e "$parent")" != "$parent" ]]; then
+    echo "ERROR: Existing mountpoint required: $parent"
+    exit 1
+fi
+parent_fs="$(findmnt -rn -T "$(dirname "$parent")" -o FSTYPE)"
+case "$parent_fs" in
+    nfs|nfs4|cifs|smb3|"") echo "ERROR: Parent mountpoint is not local"; exit 1 ;;
+esac
+if mountpoint -q "$parent"; then
+    [[ "$(findmnt -rn -M "$parent" -o UUID)" == "${UUIDS[0]}" ]] || {
+        echo "ERROR: Wrong filesystem mounted at $parent"; exit 1;
+    }
+else
+    contents="$(find "$parent" -mindepth 1 -maxdepth 1 -print -quit)"
+    [[ -z "$contents" ]] || {
+        echo "ERROR: Mountpoint contains files: $parent"; exit 1;
+    }
+fi
+
+# Relocate only the identified legacy mounts, child first.
+# A busy filesystem fails normally; never force or lazy unmount.
+for i in 1 0; do
+    if [[ "${ACTIVE_MOUNTS[$i]}" == "${LEGACY_MOUNTPOINTS[$i]}" ]]; then
+        umount "${LEGACY_MOUNTPOINTS[$i]}"
+        echo "CHANGED: Unmounted ${LABELS[$i]} from ${LEGACY_MOUNTPOINTS[$i]}"
+    fi
+done
+
 # ==========================================
 # Mount helper
 # ==========================================
@@ -77,7 +135,7 @@ mount_drive() {
     echo " Processing $LABEL"
     echo "=========================================="
 
-    if [[ ! -d "$MP" || -L "$MP" ]]; then
+    if [[ ! -d "$MP" || -L "$MP" || "$(realpath -e "$MP")" != "$MP" ]]; then
         echo "ERROR: Existing mountpoint required: $MP"
         echo "Prepare it manually. No directory will be created."
         exit 1
@@ -107,8 +165,9 @@ mount_drive() {
         echo "$LABEL already mounted correctly."
     else
         # Don't hide existing files
-        if [[ -n "$(find "$MP" -mindepth 1 -maxdepth 1 \
-            -print -quit)" ]]; then
+        local CONTENTS
+        CONTENTS="$(find "$MP" -mindepth 1 -maxdepth 1 -print -quit)"
+        if [[ -n "$CONTENTS" ]]; then
             echo "ERROR: Mountpoint contains files:"
             ls -lah "$MP"
             exit 1
@@ -131,6 +190,7 @@ mount_drive() {
     if ! mountpoint -q "$MP"; then
         echo "Mounting $LABEL..."
         mount -t xfs -o defaults,noatime "$DEVICE" "$MP"
+        echo "CHANGED: Mounted $LABEL at $MP"
     fi
 
     # Verify UUID
@@ -167,50 +227,79 @@ done
 echo
 echo "=== Updating /etc/fstab ==="
 
-BACKUP="/etc/fstab.bak.$(date +%Y%m%d-%H%M%S)"
-cp -a /etc/fstab "$BACKUP"
+# Validate only these two managed entries. An unrelated stale NFS
+# mount must not prevent persisting successfully mounted local disks.
+TEMP="$(mktemp /etc/.fstab.cc.XXXXXX)"
+MANAGED="$(mktemp)"
+trap 'rm -f "$TEMP" "$MANAGED"' EXIT
 
-TEMP="$(mktemp)"
-trap 'rm -f "$TEMP"' EXIT
-
-# Remove previous entries for either mountpoint,
-# UUID, label, or resolved device.
-awk \
-    -v mp1="${MOUNTPOINTS[0]}" \
-    -v mp2="${MOUNTPOINTS[1]}" \
-    -v uuid1="UUID=${UUIDS[0]}" \
-    -v uuid2="UUID=${UUIDS[1]}" \
-    -v label1="LABEL=${LABELS[0]}" \
-    -v label2="LABEL=${LABELS[1]}" \
-    -v dev1="${DEVICES[0]}" \
-    -v dev2="${DEVICES[1]}" '
-    $2 == mp1 || $2 == mp2 { next }
-    $1 == uuid1 || $1 == uuid2 { next }
-    $1 == label1 || $1 == label2 { next }
-    $1 == dev1 || $1 == dev2 { next }
-    { print }
-' /etc/fstab > "$TEMP"
-
-# Parent mount
 printf 'UUID=%s %s xfs defaults,noatime,nofail 0 0\n' \
-    "${UUIDS[0]}" "${MOUNTPOINTS[0]}" >> "$TEMP"
-
-# Child mount explicitly depends on parent
+    "${UUIDS[0]}" "${MOUNTPOINTS[0]}" > "$MANAGED"
 printf 'UUID=%s %s xfs defaults,noatime,nofail,x-systemd.requires-mounts-for=%s 0 0\n' \
     "${UUIDS[1]}" "${MOUNTPOINTS[1]}" \
-    "${MOUNTPOINTS[0]}" >> "$TEMP"
+    "${MOUNTPOINTS[0]}" >> "$MANAGED"
 
-# Validate fstab before replacing it
-if ! findmnt --verify --tab-file "$TEMP"; then
-    echo "ERROR: fstab validation failed."
+if ! findmnt --verify --tab-file "$MANAGED"; then
+    echo "ERROR: Physical disk fstab validation failed."
     echo "Original fstab remains unchanged."
     exit 1
 fi
 
-cat "$TEMP" > /etc/fstab
-systemctl daemon-reload
+# Preserve all unrelated rows and the position of existing managed rows.
+# Refuse to replace an unexpected source at a managed target or to
+# silently remove a configured mount at an unexpected path.
+if ! awk \
+    -v mp1="${MOUNTPOINTS[0]}" -v mp2="${MOUNTPOINTS[1]}" \
+    -v old1="${LEGACY_MOUNTPOINTS[0]}" -v old2="${LEGACY_MOUNTPOINTS[1]}" \
+    -v uuid1="${UUIDS[0]}" -v uuid2="${UUIDS[1]}" \
+    -v label1="${LABELS[0]}" -v label2="${LABELS[1]}" \
+    -v dev1="${DEVICES[0]}" -v dev2="${DEVICES[1]}" '
+    NR == FNR { entry[FNR] = $0; next }
+    /^[[:space:]]*#/ || NF == 0 { print; next }
+    {
+        disk = 0
+        if ($1 == "UUID=" uuid1 || $1 == "LABEL=" label1 || $1 == dev1 ||
+            $1 == "/dev/disk/by-uuid/" uuid1 || $1 == "/dev/disk/by-label/" label1) disk = 1
+        if ($1 == "UUID=" uuid2 || $1 == "LABEL=" label2 || $1 == dev2 ||
+            $1 == "/dev/disk/by-uuid/" uuid2 || $1 == "/dev/disk/by-label/" label2) disk = 2
+        if ((disk == 1 && $2 != mp1 && $2 != old1) ||
+            (disk == 2 && $2 != mp2 && $2 != old2) ||
+            ($2 == mp1 && disk != 1) || ($2 == mp2 && disk != 2)) {
+            print "ERROR: Conflicting physical disk fstab entry at " $2 > "/dev/stderr"
+            failed = 1
+            next
+        }
+        if (disk) {
+            if (!seen[disk]++) print entry[disk]
+            next
+        }
+        print
+    }
+    END {
+        if (failed) exit 1
+        for (i = 1; i <= 2; i++) if (!seen[i]) print entry[i]
+    }
+' "$MANAGED" /etc/fstab > "$TEMP"; then
+    echo "Original fstab remains unchanged."
+    exit 1
+fi
 
-echo "fstab backup: $BACKUP"
+if cmp -s /etc/fstab "$TEMP"; then
+    echo "fstab already up to date."
+else
+    BACKUP="$(mktemp /etc/fstab.bak.XXXXXX)"
+    cp -a /etc/fstab "$BACKUP"
+    # Preserve the original file metadata and replace atomically.
+    chown --reference=/etc/fstab "$TEMP"
+    chmod --reference=/etc/fstab "$TEMP"
+    if command -v selinuxenabled >/dev/null && selinuxenabled; then
+        chcon --reference=/etc/fstab "$TEMP"
+    fi
+    mv -f "$TEMP" /etc/fstab
+    echo "CHANGED: Updated physical disk fstab entries"
+    systemctl daemon-reload
+    echo "fstab backup: $BACKUP"
+fi
 
 # ==========================================
 # Final verification
