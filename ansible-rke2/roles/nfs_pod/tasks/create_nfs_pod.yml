@@ -41,23 +41,6 @@
     state: present
   become: true
 
-- name: Force unmount if still mounted
-  command: umount -f /mnt/windows/share
-  ignore_errors: true
-  when: inventory_hostname not in (nfs_servers | map(attribute='node') | list)
-
-- name: Ensure NFS export directories exist
-  file:
-    path: "{{ item.root | default(storage_host_path) }}"
-    state: directory
-    owner: root
-    group: root
-    mode: "0777"
-  loop: "{{ nfs_servers }}"
-  loop_control:
-    label: "{{ item.name }}"
-  when: inventory_hostname == item.node
-
 - name: Apply manifest on manager
   become: yes
   command: >
@@ -77,36 +60,12 @@
     label: "{{ nfs_server.name }}"
   when: inventory_hostname == (groups['control'] | select('in', ansible_play_hosts) | first | default(''))
 
-- name: Create local share directory
-  file:
-    path: "{{ item.path }}"
-    state: directory
-    owner: "{{ ansible_user }}"
-    group: "{{ ansible_user }}"
-    mode: "{{ item.mode | default('0775') }}"
-  loop:
-    - { path: "{{ share_path }}", mode: "0777" }
-  when: inventory_hostname not in (nfs_servers | map(attribute='node') | list)
-  ignore_errors: true
-
 - name: Wait for NFS servers to accept connections
   ansible.builtin.wait_for:
-    host: "{{ item.server }}"
+    host: "{{ item.ip }}"
     port: 2049
     timeout: 120
-  loop: "{{ nfs_client_mounts }}"
+  loop: "{{ nfs_servers }}"
   loop_control:
     label: "{{ item.name }}"
-  when: inventory_hostname != item.node
-
-- name: Mount NFS exports on client VMs
-  ansible.posix.mount:
-    path: "{{ item.path }}"
-    src: "{{ item.server }}:{{ item.export }}"
-    fstype: nfs
-    opts: "vers=4,rw,_netdev,proto=tcp,hard,intr,nofail,relatime,noacl,async,rsize=32768,wsize=32768,timeo=600"
-    state: mounted
-  loop: "{{ nfs_client_mounts }}"
-  loop_control:
-    label: "{{ item.name }}"
-  when: inventory_hostname != item.node
+  when: inventory_hostname == (groups['control'] | select('in', ansible_play_hosts) | first | default(''))

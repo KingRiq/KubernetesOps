@@ -120,41 +120,16 @@ spec:
           volumeMounts:
             - name: smb-conf
               mountPath: /etc/samba
-            # - name: data
-            #   mountPath: /data/share                
-              # mountPropagation: HostToContainer
-            - name: artemis-host
-              mountPath: /data/share/Crystal_Tokyo            
-              mountPropagation: HostToContainer
-            # - name: luna-host
-            #   mountPath: /data/share/Silver_Millenium        
-            #   mountPropagation: HostToContainer
-            # - name: mac-host
-            #   mountPath: /data/share/Shadow_Galactica
-            #   mountPropagation: HostToContainer
-            # - name:  chaos-host
-            #   mountPath: /data/share/Chaos_Cauldron
-            #   mountPropagation: HostToContainer
-            - name:  nfs
+            - name: data
               mountPath: /data/share
+              mountPropagation: HostToContainer
       volumes:
         - name: smb-conf
           configMap: { name: samba-config }
-        - name: artemis-host
+        - name: data
           hostPath:
-            path: /mnt/windows/share/Crystal_Tokyo
-            type: DirectoryOrCreate
-        - name: luna-host
-          hostPath:
-            path: /mnt/windows/share/Silver_Millenium
-            type: DirectoryOrCreate
-        - name: mac-host
-          hostPath:
-            path: /mnt/windows/share/Shadow_Galactica
-            type: DirectoryOrCreate
-        - name: nfs
-          persistentVolumeClaim:
-            claimName: samba-nfs-pvc
+            path: /mnt/windows/share
+            type: Directory
         - hostPath:
             path: /etc/passwd
             type: File
@@ -179,7 +154,7 @@ spec:
   type: LoadBalancer
   loadBalancerIP: {{ samba_assigned_ip }}
   selector:
-    app: smb
+    app: samba
   ports:
     - name: smb
       port: 445

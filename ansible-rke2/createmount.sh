@@ -10,8 +10,8 @@ set -euo pipefail
 LABELS=("CC" "APPLE")
 
 MOUNTPOINTS=(
-    "/mnt/windows/share/Chaos_Cauldron"
-    "/mnt/windows/share/Chaos_Cauldron/Apple"
+    "/mnt/windows/share/Lunap/Chaos_Cauldron"
+    "/mnt/windows/share/Lunap/Chaos_Cauldron/Apple"
 )
 
 echo "=========================================="
@@ -77,7 +77,21 @@ mount_drive() {
     echo " Processing $LABEL"
     echo "=========================================="
 
-    mkdir -p "$MP"
+    if [[ ! -d "$MP" || -L "$MP" ]]; then
+        echo "ERROR: Existing mountpoint required: $MP"
+        echo "Prepare it manually. No directory will be created."
+        exit 1
+    fi
+
+    # Refuse to mount into a remote filesystem.
+    local PARENT_FSTYPE
+    PARENT_FSTYPE="$(findmnt -rn -T "$(dirname "$MP")" -o FSTYPE)"
+    case "$PARENT_FSTYPE" in
+        nfs|nfs4|cifs|smb3)
+            echo "ERROR: Parent of $MP is a remote filesystem."
+            exit 1
+            ;;
+    esac
 
     # Check if already mounted at target
     local CURRENT_UUID

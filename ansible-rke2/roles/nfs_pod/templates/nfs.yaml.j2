@@ -50,13 +50,13 @@ spec:
       volumes:
         - name: nfs-data
           hostPath:
-            path: {{ nfs_server.root | default(storage_host_path) | to_json }}
-            type: DirectoryOrCreate
+            path: {{ nfs_server.root | to_json }}
+            type: Directory
 {% for mount in nfs_server.mounts | default([]) %}
         - name: {{ mount.name }}
           hostPath:
             path: {{ mount.host_path | to_json }}
-            type: {{ mount.type | default('DirectoryOrCreate') }}
+            type: Directory
 {% endfor %}
         - name: nfs-exports-config
           configMap:
