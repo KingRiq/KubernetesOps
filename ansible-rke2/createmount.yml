@@ -24,3 +24,27 @@
     - name: Show script output
       ansible.builtin.debug:
         var: script_result.stdout_lines
+
+- name: Mount Helios physical drives
+  hosts: h1
+  become: true
+  gather_facts: false
+  vars:
+    script_path: "/tmp/createmount-helios.sh"
+
+  tasks:
+    - name: Copy Helios mount script
+      ansible.builtin.copy:
+        src: "./createmount-helios.sh"
+        dest: "{{ script_path }}"
+        mode: "0755"
+
+    - name: Run Helios mount script
+      ansible.builtin.command:
+        cmd: "{{ script_path }}"
+      register: script_result
+      changed_when: "'CHANGED:' in script_result.stdout"
+
+    - name: Show script output
+      ansible.builtin.debug:
+        var: script_result.stdout_lines
