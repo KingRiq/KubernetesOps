@@ -2,6 +2,85 @@
 - name: Configure certificates from one control plane
   when: inventory_hostname == (groups['control'] | select('in', ansible_play_hosts) | first | default(''))
   block:
+    - name: Ensure istio-ingress namespace exists
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig }}"
+        state: present
+        definition:
+          apiVersion: v1
+          kind: Namespace
+          metadata:
+            name: istio-ingress
+
+    - name: Check existing wildcard TLS secret before starting cert-manager
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ kubeconfig }}"
+        api_version: v1
+        kind: Secret
+        name: galaxia-tls
+        namespace: istio-ingress
+      register: existing_tls_secret
+      no_log: true
+
+    - name: Validate and recover the public wildcard certificate
+      when: not (self_signed | default(false) | bool)
+      block:
+        - name: Validate existing Secret or select a usable backup
+          ansible.builtin.command:
+            argv:
+              - /usr/bin/python3
+              - -c
+              - "{{ lookup('ansible.builtin.file', 'validate_tls_secret.py') }}"
+            stdin: >-
+              {{ {'existing': (existing_tls_secret.resources | first | default(none)),
+                  'snapshot_path': cert_secret_backup_path,
+                  'cert_path': cert_crt_path,
+                  'key_path': cert_key_path} | to_json }}
+          register: tls_recovery_result
+          changed_when: false
+          no_log: true
+
+        - name: Report certificate recovery decision
+          ansible.builtin.debug:
+            msg: "{{ (tls_recovery_result.stdout | from_json).reason }}"
+
+        - name: Restore validated wildcard TLS Secret before controller installation
+          ansible.builtin.include_role:
+            name: kube_secrets
+          vars:
+            state: present
+            secret_name: galaxia-tls
+            secret_namespace: istio-ingress
+            secret_type: kubernetes.io/tls
+            secret_encoded_data: "{{ (tls_recovery_result.stdout | from_json).secret.data }}"
+            secret_annotations: "{{ (tls_recovery_result.stdout | from_json).secret.metadata.annotations }}"
+            secret_labels: "{{ (tls_recovery_result.stdout | from_json).secret.metadata.labels }}"
+          when: (tls_recovery_result.stdout | from_json).action == 'restore'
+          no_log: true
+
+        - name: Verify restored Secret data and issuer annotations before proceeding
+          kubernetes.core.k8s_info:
+            kubeconfig: "{{ kubeconfig }}"
+            api_version: v1
+            kind: Secret
+            name: galaxia-tls
+            namespace: istio-ingress
+          register: restored_tls_secret
+          no_log: true
+          when: (tls_recovery_result.stdout | from_json).action == 'restore'
+
+        - name: Confirm restored certificate and issuer metadata
+          ansible.builtin.assert:
+            that:
+              - restored_tls_secret.resources | length == 1
+              - restored_tls_secret.resources[0].data == (tls_recovery_result.stdout | from_json).secret.data
+              - restored_tls_secret.resources[0].metadata.annotations['cert-manager.io/issuer-name'] == 'letsencrypt-prod'
+              - restored_tls_secret.resources[0].metadata.annotations['cert-manager.io/issuer-kind'] == 'ClusterIssuer'
+              - restored_tls_secret.resources[0].metadata.annotations['cert-manager.io/issuer-group'] == 'cert-manager.io'
+            fail_msg: Restored certificate did not match the validated backup.
+          no_log: true
+          when: (tls_recovery_result.stdout | from_json).action == 'restore'
+
     - name: Register Jetstack Helm repository
       kubernetes.core.helm_repository:
         name: jetstack
@@ -32,109 +111,20 @@
       changed_when: false
 
     - name: Configure Cloudflare DNS credentials
-      kubernetes.core.k8s:
-        kubeconfig: "{{ kubeconfig }}"
+      ansible.builtin.include_role:
+        name: kube_secrets
+      vars:
         state: present
-        definition:
-          apiVersion: v1
-          kind: Secret
-          metadata:
-            name: cloudflare-api-token-secret
-            namespace: cert-manager
-          type: Opaque
-          data:
-            api-token: "{{ cloudflared_token | b64encode }}"
+        secret_namespace: cert-manager
+        secret_name: cloudflare-api-token-secret
+        secret_data:
+          api-token: "{{ cloudflared_token }}"
       no_log: true
       when: not (self_signed | default(false) | bool)
-
-    - name: Ensure istio-ingress namespace exists
-      kubernetes.core.k8s:
-        kubeconfig: "{{ kubeconfig }}"
-        state: present
-        definition:
-          apiVersion: v1
-          kind: Namespace
-          metadata:
-            name: istio-ingress
 
     - name: Configure ClusterIssuer
       ansible.builtin.include_role:
         name: certissuer
-
-    - name: Check existing wildcard TLS secret
-      kubernetes.core.k8s_info:
-        kubeconfig: "{{ kubeconfig }}"
-        api_version: v1
-        kind: Secret
-        name: galaxia-tls
-        namespace: istio-ingress
-      register: existing_tls_secret
-      no_log: true
-
-    - name: Restore wildcard certificate backup if the secret is missing
-      when:
-        - existing_tls_secret.resources | length == 0
-        - not (self_signed | default(false) | bool)
-      block:
-        - name: Check certificate backup
-          ansible.builtin.stat:
-            path: "{{ cert_crt_path }}"
-          register: crt_file
-
-        - name: Check private key backup
-          ansible.builtin.stat:
-            path: "{{ cert_key_path }}"
-          register: key_file
-          no_log: true
-
-        - name: Check certificate expiration and DNS names
-          ansible.builtin.command:
-            argv:
-              - openssl
-              - x509
-              - -in
-              - "{{ cert_crt_path }}"
-              - -noout
-              - -checkend
-              - "0"
-              - -ext
-              - subjectAltName
-          register: backup_certificate
-          changed_when: false
-          failed_when: false
-          when: crt_file.stat.exists and key_file.stat.exists
-
-        - name: Validate backup certificate and key pair
-          ansible.builtin.command:
-            argv:
-              - /var/lib/rancher/rke2/bin/kubectl
-              - "--kubeconfig={{ kubeconfig }}"
-              - create
-              - secret
-              - tls
-              - galaxia-tls
-              - "--cert={{ cert_crt_path }}"
-              - "--key={{ cert_key_path }}"
-              - --namespace=istio-ingress
-              - --dry-run=client
-              - -o
-              - json
-          register: backup_tls_manifest
-          changed_when: false
-          failed_when: false
-          no_log: true
-          when:
-            - backup_certificate.rc | default(1) == 0
-            - backup_certificate.stdout | default('') is search('DNS:[*][.]moonlightgrove[.]love(,|\\s|$)')
-            - backup_certificate.stdout | default('') is search('DNS:moonlightgrove[.]love(,|\\s|$)')
-
-        - name: Restore missing wildcard TLS secret
-          kubernetes.core.k8s:
-            kubeconfig: "{{ kubeconfig }}"
-            state: present
-            definition: "{{ backup_tls_manifest.stdout | from_json }}"
-          no_log: true
-          when: backup_tls_manifest.rc | default(1) == 0
 
     - name: Ensure wildcard Certificate resource exists
       ansible.builtin.include_role:
@@ -188,16 +178,13 @@
           when: rancher_tls_secret.resources | length == 0
 
         - name: Create missing Rancher TLS secret
-          kubernetes.core.k8s:
-            kubeconfig: "{{ kubeconfig }}"
+          ansible.builtin.include_role:
+            name: kube_secrets
+          vars:
             state: present
-            definition:
-              apiVersion: v1
-              kind: Secret
-              metadata:
-                name: tls-rancher-ingress
-                namespace: cattle-system
-              type: kubernetes.io/tls
-              data: "{{ current_tls_secret.resources[0].data }}"
+            secret_name: tls-rancher-ingress
+            secret_namespace: cattle-system
+            secret_type: kubernetes.io/tls
+            secret_encoded_data: "{{ current_tls_secret.resources[0].data }}"
           no_log: true
           when: rancher_tls_secret.resources | length == 0

@@ -1,5 +1,6 @@
+---
 - name: Ensure export directory exists
-  file:
+  ansible.builtin.file:
     path: "{{ cert_dir }}"
     state: directory
     mode: '0755'
@@ -12,20 +13,36 @@
     name: "{{ cert_secret_name }}"
     namespace: "{{ cert_namespace }}"
   register: tls_secret
+  no_log: true
 
 - name: Fail if secret not found
-  fail:
+  ansible.builtin.fail:
     msg: "TLS secret {{ cert_secret_name }} not found in namespace {{ cert_namespace }}"
   when: tls_secret.resources | length == 0
 
+- name: Export portable TLS Secret with issuer metadata
+  ansible.builtin.copy:
+    dest: "{{ cert_dir }}/galaxia-tls.json"
+    content: >-
+      {{ {'apiVersion': 'v1', 'kind': 'Secret',
+          'type': tls_secret.resources[0].type,
+          'metadata': {'name': cert_secret_name, 'namespace': cert_namespace,
+                       'annotations': (tls_secret.resources[0].metadata.annotations | default({}) | dict2items | rejectattr('key', 'equalto', 'kubectl.kubernetes.io/last-applied-configuration') | list | items2dict),
+                       'labels': (tls_secret.resources[0].metadata.labels | default({}))},
+          'data': tls_secret.resources[0].data} | to_nice_json }}
+    mode: '0600'
+  no_log: true
+
 - name: Write certificate file
-  copy:
+  ansible.builtin.copy:
     dest: "{{ cert_dir }}/galaxia.crt"
     content: "{{ tls_secret.resources[0].data['tls.crt'] | b64decode }}"
-    mode: '0755'
+    mode: '0644'
+  no_log: true
 
 - name: Write private key file
-  copy:
+  ansible.builtin.copy:
     dest: "{{ cert_dir }}/galaxia.key"
     content: "{{ tls_secret.resources[0].data['tls.key'] | b64decode }}"
-    mode: '0755'
+    mode: '0600'
+  no_log: true

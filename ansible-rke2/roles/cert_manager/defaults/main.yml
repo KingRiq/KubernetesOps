@@ -1,3 +1,4 @@
 
 cert_crt_path: "{{ cert_dir }}/galaxia.crt"
 cert_key_path: "{{ cert_dir }}/galaxia.key"
+cert_secret_backup_path: "{{ cert_dir }}/galaxia-tls.json"
