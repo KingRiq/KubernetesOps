@@ -35,15 +35,15 @@
       tags:
         - rke2
 
-- name: Deploy MetalLB 
-  hosts: control
-  gather_facts: false
-  become: true
-  roles:
-    - role: metallb
-      when: state == 'present'
-      tags:
-        - metallb
+# - name: Deploy MetalLB 
+#   hosts: control
+#   gather_facts: false
+#   become: true
+#   roles:
+#     - role: metallb
+#       when: state == 'present'
+#       tags:
+#         - metallb
 
 - import_playbook: createmount.yml
   tags:
@@ -86,15 +86,15 @@
 #         - istio
 
 
-- name: Deploy NFS Provisioner
-  hosts: control
-  gather_facts: false
-  become: true
-  roles:
-    - role: nfs-provisioner
-      when: state == 'present'
-      tags:
-        - nfs
+# - name: Deploy NFS Provisioner
+#   hosts: control
+#   gather_facts: false
+#   become: true
+#   roles:
+#     - role: nfs-provisioner
+#       when: state == 'present'
+#       tags:
+#         - nfs
 
 
 
