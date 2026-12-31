@@ -35,4 +35,5 @@ nfs_servers:
 
 # Crystal_Tokyo is a separate Windows mount directly under share, not an NFS export.
 # File Browser and other applications mount the required NFS exports directly.
-# Do not cross-mount NFS exports on the VM hosts.
+# Client mounts are allowed on every VM host only outside share, via nfs_mounts.
+# Never mount NFS exports inside a local NFS export root.

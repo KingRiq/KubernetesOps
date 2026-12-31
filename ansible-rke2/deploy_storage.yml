@@ -5,3 +5,16 @@
   gather_facts: no
   roles:
     - nfs_pod
+
+# Standalone manual storage deployment also mounts all exports on all nodes.
+- name: Mount NFS clients after manual server deployment
+  hosts: ClusterGroup
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  tags:
+    - nfs
+    - nfs-clients
+  roles:
+    - role: nfs_mounts
+      when: (state | default('present')) == 'present' and (nfs_mount_after_deploy | default(true) | bool)
