@@ -3,3 +3,13 @@ helm_arch: linux-amd64
 helm_base_url: "https://get.helm.sh"
 helm_install_path: "/usr/bin/helm"
 helm_release_url: "https://api.github.com/repos/helm/helm/releases/latest"
+
+helm_required_packages:
+  - tar
+  - gzip
+  - jq
+  - coreutils
+  - kernel-modules-extra
+  - kernel-core
+  - kernel-modules
+  - curl
