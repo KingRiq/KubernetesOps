@@ -99,21 +99,6 @@ spec:
     spec:
       hostNetwork: false
       dnsPolicy: ClusterFirst
-      # Prepare only the ephemeral share root, never the NFS filesystems.
-      initContainers:
-        - name: prepare-share-root
-          image: busybox:1.37
-          command: ["sh", "-ec", "mkdir -p /share/Lunap /share/Diana /share/Helios"]
-          resources:
-            requests:
-              cpu: 10m
-              memory: 8Mi
-            limits:
-              cpu: 100m
-              memory: 32Mi
-          volumeMounts:
-            - name: share-root
-              mountPath: /share
       containers:
         - name: samba
           image: dperson/samba:latest
@@ -137,10 +122,7 @@ spec:
           volumeMounts:
             - name: smb-conf
               mountPath: /etc/samba
-            # Keep CloudData/<server> paths; no writes to the ephemeral root.
-            - name: share-root
-              mountPath: /data/share
-              readOnly: true
+            # The container runtime creates the individual mount paths.
             - name: lunap-data
               mountPath: /data/share/Lunap
             - name: diana-data
@@ -150,8 +132,6 @@ spec:
       volumes:
         - name: smb-conf
           configMap: { name: samba-config }
-        - name: share-root
-          emptyDir: {}
         - name: lunap-data
           nfs:
             server: {{ nfs_assigned_ip }}
