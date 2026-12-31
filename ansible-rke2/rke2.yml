@@ -1,4 +1,20 @@
 ---
+# deployment_mode: argo (default) or manual; only affects state=present.
+# Host setup, physical mounts and certificate recovery are shared.
+
+- name: Validate deployment mode
+  hosts: localhost
+  gather_facts: false
+  any_errors_fatal: true
+  tags:
+    - always
+  tasks:
+    - name: Require argo or manual deployment mode
+      ansible.builtin.assert:
+        that:
+          - (deployment_mode | default('argo')) in ['argo', 'manual']
+        fail_msg: "deployment_mode must be argo or manual"
+      when: state == 'present'
 
 - name: Bootstrap control node
   hosts: localhost
@@ -35,36 +51,12 @@
       tags:
         - rke2
 
-- name: Deploy MetalLB 
-  hosts: control
-  gather_facts: false
-  become: true
-  roles:
-    - role: metallb
-      when: state == 'present'
-      tags:
-        - metallb
-
+# Shared bootstrap: prepare disks and certificates before application deployment.
 - import_playbook: createmount.yml
   tags:
     - nfs
   when: state == 'present'
   
-- import_playbook: deploy_storage.yml
-  tags:
-    - nfs
-  when: state == 'present'
-
-- name: Deploy Argo CD
-  hosts: control
-  gather_facts: false
-  become: true
-  roles:
-    - role: argocd
-      when: state == 'present'
-      tags:
-        - argocd
-
 - name: Deploy Certmanager
   hosts: control
   gather_facts: false
@@ -75,13 +67,60 @@
       tags:
         - certs
 
+# In manual mode the nfs_pod role installs these host prerequisites.
+# Argo CD owns the Kubernetes NFS objects, not host packages or firewall rules.
+- name: Prepare NFS and SMB host prerequisites for Argo CD
+  hosts: ClusterGroup
+  gather_facts: false
+  become: true
+  tags:
+    - nfs
+  tasks:
+    - name: Install NFS client and server utilities
+      ansible.builtin.package:
+        name: nfs-utils
+        state: present
+      when: state == 'present' and (deployment_mode | default('argo')) == 'argo'
+
+    - name: Open NFS and SMB firewall ports
+      ansible.builtin.include_role:
+        name: firewall
+        apply:
+          tags:
+            - nfs
+      vars:
+        firewall_ports:
+          - port: 2049
+            protocol: tcp
+          - port: 2049
+            protocol: udp
+          - port: 445
+            protocol: tcp
+      when: state == 'present' and (deployment_mode | default('argo')) == 'argo'
+
+# Manual deployment: Ansible owns these applications. Optional plays remain disabled.
+- name: Deploy MetalLB 
+  hosts: control
+  gather_facts: false
+  become: true
+  roles:
+    - role: metallb
+      when: state == 'present' and (deployment_mode | default('argo')) == 'manual'
+      tags:
+        - metallb
+
+- import_playbook: deploy_storage.yml
+  tags:
+    - nfs
+  when: state == 'present' and (deployment_mode | default('argo')) == 'manual'
+
 # - name: Deploy Istio
 #   hosts: control
 #   gather_facts: false
 #   become: true
 #   roles:
 #     - role: istio
-#       when: state == 'present'
+#       when: state == 'present' and (deployment_mode | default('argo')) == 'manual'
 #       tags:
 #         - istio
 
@@ -92,7 +131,7 @@
   become: true
   roles:
     - role: nfs-provisioner
-      when: state == 'present'
+      when: state == 'present' and (deployment_mode | default('argo')) == 'manual'
       tags:
         - nfs
 
@@ -104,7 +143,7 @@
 #   become: true
 #   roles:
 #     - role: smb_fileshares
-#       when: state == 'present'
+#       when: state == 'present' and (deployment_mode | default('argo')) == 'manual'
 #       tags:
 #         - smb
 
@@ -115,7 +154,7 @@
 #   become: true
 #   roles:
 #     - role: rancher
-#       when: state == 'present'
+#       when: state == 'present' and (deployment_mode | default('argo')) == 'manual'
 #       tags:
 #         - rancher
 
@@ -125,7 +164,7 @@
 #   become: true
 #   roles:
 #     - role: nextcloud
-#       when: state == 'present'
+#       when: state == 'present' and (deployment_mode | default('argo')) == 'manual'
 #       tags:
 #         - nextcloud
 
@@ -135,9 +174,20 @@
 #   become: true
 #   roles:
 #     - role: immich
-#       when: state == 'present'
+#       when: state == 'present' and (deployment_mode | default('argo')) == 'manual'
 #       tags:
 #         - immich
+
+# GitOps deployment: Argo CD owns the applications in CoreApplications.
+- name: Deploy Argo CD
+  hosts: control
+  gather_facts: false
+  become: true
+  roles:
+    - role: argocd
+      when: state == 'present' and (deployment_mode | default('argo')) == 'argo'
+      tags:
+        - argocd
 
 - import_playbook: remove_fileshares.yml
   tags:
