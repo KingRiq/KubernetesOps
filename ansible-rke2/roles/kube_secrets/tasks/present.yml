@@ -1,17 +1,7 @@
 ---
-- name: Render Kubernetes secret manifest
-  template:
-    src: templates/k8s-secret.yml.j2
-    dest: /tmp/{{ secret_name }}.yml
-
-- name: Apply Kubernetes secret
-  environment: "{{kube_env}}"
+- name: Apply Kubernetes Secret directly
+  environment: "{{ kube_env }}"
   kubernetes.core.k8s:
     state: present
-    src: /tmp/{{ secret_name }}.yml
-
-
-- name: Delete rendered manifest for security
-  file:
-    path: /tmp/{{ secret_name }}.yml
-    state: absent
+    definition: "{{ lookup('ansible.builtin.template', 'k8s-secret.yml.j2') | from_yaml }}"
+  no_log: true

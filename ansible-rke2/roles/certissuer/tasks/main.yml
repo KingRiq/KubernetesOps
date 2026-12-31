@@ -10,7 +10,7 @@
   ansible.builtin.file:
     path: "{{ cert_dir }}"
     state: directory
-    mode: '0777'
+    mode: '0755'
 
 - name: Check if certificate file exists
   stat:
@@ -65,7 +65,7 @@
         msg: "{{ ca_info.stdout_lines | default(['CA not found']) }}"
 
 # if self_signed is true but certfiles exist there is no need to create a CA we already have them we just need to create a secret!
-  when: "self_signed is defined and self_signed == 'true' and (not crt_file.stat.exists or not key_file.stat.exists)"
+  when: "(self_signed | default(false) | bool) and (not crt_file.stat.exists or not key_file.stat.exists)"
 
 - name: Debug TLS secret check
   ansible.builtin.debug:
@@ -94,10 +94,9 @@
   failed_when: false
   # Create a secret from the files located in mount key,crt
   # if they do not exist quickly verify that we want self signed certs because we can simply just request real ones from lets encrypt
-  when: "(((crt_file is defined and crt_file.stat.exists) and (key_file is defined and key_file.stat.exists)) or ((self_signed is defined and self_signed == 'true') and (ca_crt_stat is defined and ca_crt_stat.stat.exists)))"
+  when: "(self_signed | default(false) | bool) and (((crt_file is defined and crt_file.stat.exists) and (key_file is defined and key_file.stat.exists)) or (((self_signed | default(false) | bool)) and (ca_crt_stat is defined and ca_crt_stat.stat.exists)))"
 
 - name: Apply ClusterIssuer template
-  delegate_to: manager
   kubernetes.core.k8s:
     kubeconfig: "{{ kubeconfig }}"
     state: present
