@@ -1,7 +1,7 @@
 ---
 - import_playbook: evaluate_ip.yml
 
-- name: Mount every NFS server on every active cluster node
+- name: Mount remote NFS servers on every active cluster node
   hosts: ClusterGroup
   become: true
   gather_facts: false

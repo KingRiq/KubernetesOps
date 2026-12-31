@@ -1,4 +1,8 @@
 ---
+- name: Select remote NFS exports for this node
+  ansible.builtin.set_fact:
+    nfs_remote_mounts: "{{ nfs_client_mounts | rejectattr('owner', 'equalto', inventory_hostname) | list }}"
+
 - name: Install NFS client utilities on each cluster node
   ansible.builtin.package:
     name: nfs-utils
@@ -10,19 +14,19 @@
     port: 2049
     timeout: "{{ nfs_client_wait_timeout }}"
     connect_timeout: 5
-  loop: "{{ nfs_client_mounts }}"
+  loop: "{{ nfs_remote_mounts }}"
   loop_control:
     label: "{{ item.name }}"
 
 # Preflight every destination before making any mount changes on this host.
 - name: Check all existing NFS client destinations
   ansible.builtin.include_tasks: preflight.yml
-  loop: "{{ nfs_client_mounts }}"
+  loop: "{{ nfs_remote_mounts }}"
   loop_control:
     loop_var: nfs_client
     label: "{{ nfs_client.name }}"
 
-- name: Mount all NFS servers and persist their mounts in fstab
+- name: Mount remote NFS servers and persist their mounts in fstab
   ansible.posix.mount:
     path: "{{ item.path }}"
     src: "{{ item.server }}:{{ item.export }}"
@@ -31,7 +35,7 @@
     dump: "0"
     passno: "0"
     state: mounted
-  loop: "{{ nfs_client_mounts }}"
+  loop: "{{ nfs_remote_mounts }}"
   loop_control:
     label: "{{ item.name }}"
 
@@ -52,6 +56,6 @@
     (nfs_client_verified.stdout | trim) not in
     [item.server ~ ':' ~ item.export ~ ' nfs',
      item.server ~ ':' ~ item.export ~ ' nfs4']
-  loop: "{{ nfs_client_mounts }}"
+  loop: "{{ nfs_remote_mounts }}"
   loop_control:
     label: "{{ item.name }}"
