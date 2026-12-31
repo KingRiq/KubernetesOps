@@ -87,6 +87,8 @@ metadata:
     argocd.argoproj.io/instance: nfs
 spec:
   replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: samba
@@ -95,8 +97,23 @@ spec:
       labels:
         app: samba
     spec:
-      hostNetwork: true
-      dnsPolicy: ClusterFirst                            # no hostNetwork when using a Service
+      hostNetwork: false
+      dnsPolicy: ClusterFirst
+      # Prepare only the ephemeral share root, never the NFS filesystems.
+      initContainers:
+        - name: prepare-share-root
+          image: busybox:1.37
+          command: ["sh", "-ec", "mkdir -p /share/Lunap /share/Diana /share/Helios"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 8Mi
+            limits:
+              cpu: 100m
+              memory: 32Mi
+          volumeMounts:
+            - name: share-root
+              mountPath: /share
       containers:
         - name: samba
           image: dperson/samba:latest
@@ -120,16 +137,33 @@ spec:
           volumeMounts:
             - name: smb-conf
               mountPath: /etc/samba
-            - name: data
+            # Keep CloudData/<server> paths; no writes to the ephemeral root.
+            - name: share-root
               mountPath: /data/share
-              mountPropagation: HostToContainer
+              readOnly: true
+            - name: lunap-data
+              mountPath: /data/share/Lunap
+            - name: diana-data
+              mountPath: /data/share/Diana
+            - name: helios-data
+              mountPath: /data/share/Helios
       volumes:
         - name: smb-conf
           configMap: { name: samba-config }
-        - name: data
-          hostPath:
-            path: /mnt/windows/share
-            type: Directory
+        - name: share-root
+          emptyDir: {}
+        - name: lunap-data
+          nfs:
+            server: {{ nfs_assigned_ip }}
+            path: /
+        - name: diana-data
+          nfs:
+            server: 192.168.0.237
+            path: /
+        - name: helios-data
+          nfs:
+            server: 192.168.0.238
+            path: /
         - hostPath:
             path: /etc/passwd
             type: File
