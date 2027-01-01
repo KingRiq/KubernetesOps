@@ -1,0 +1,21 @@
+---
+# Client mount points are siblings of share, never children of an export root.
+nfs_client_mounts:
+  - name: Lunap
+    owner: "{{ storage_node | default('l1') }}"
+    server: "{{ nfs_assigned_ip | default('192.168.0.236') }}"
+    export: /
+    path: /mnt/windows/Lunap
+  - name: Diana
+    owner: d1
+    server: "192.168.0.237"
+    export: /
+    path: /mnt/windows/Diana
+  - name: Helios
+    owner: h1
+    server: "192.168.0.238"
+    export: /
+    path: /mnt/windows/Helios
+
+nfs_client_mount_options: "nfsvers=4.1,rw,hard,timeo=600,retrans=2,noatime,_netdev,nofail,x-systemd.mount-timeout=30s"
+nfs_client_wait_timeout: 300

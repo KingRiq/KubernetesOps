@@ -1,0 +1,14 @@
+---
+- import_playbook: evaluate_ip.yml
+
+- name: Mount remote NFS servers on every active cluster node
+  hosts: ClusterGroup
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  tags:
+    - nfs
+    - nfs-clients
+  roles:
+    - role: nfs_mounts
+      when: (state | default('present')) == 'present'
