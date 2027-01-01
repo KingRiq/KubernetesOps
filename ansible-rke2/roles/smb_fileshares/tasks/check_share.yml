@@ -1,0 +1,26 @@
+---
+- name: Require an absolute non-root mountpoint
+  ansible.builtin.assert:
+    that:
+      - share_target is match('^/[^/]+')
+      - "'..' not in share_target.split('/')"
+      - "'.' not in share_target.split('/')"
+
+- name: Read current mount and fstab entry
+  ansible.builtin.command:
+    argv: "{{ ['findmnt', '-rn'] + item + ['-M', share_target, '-o', 'SOURCE,FSTYPE'] }}"
+  loop:
+    - []
+    - ['--fstab']
+  register: share_mounts
+  changed_when: false
+  failed_when: share_mounts.rc not in [0, 1]
+
+- name: Reject unexpected mount or fstab source
+  ansible.builtin.assert:
+    that:
+      - item.rc == 1 or item.stdout in (share_types | map('regex_replace', '^', share_source ~ ' ') | list)
+    fail_msg: "Unexpected mount or fstab entry at {{ share_target }}; inspect it manually."
+  loop: "{{ share_mounts.results }}"
+  loop_control:
+    label: "{{ share_target }}"

@@ -1,12 +1,21 @@
 ---
-- name: Unmount the SMB share if mounted
-  mount:
-    path: "{{ mount_point }}"
-    fstype: "{{ fstype }}"
-    state: unmounted
+- name: Validate configured SMB mount names
+  ansible.builtin.assert:
+    that:
+      - item.mount_name is match('^[^/]+$')
+      - item.mount_name not in ['.', '..']
+  loop: "{{ smb_domains | default([]) }}"
+  loop_control:
+    label: "{{ item.mount_name }}"
+  no_log: true
 
-- name: Remove fstab entry (if it exists)
-  mount:
-    path: "{{ mount_point }}"
-    fstype: "{{ fstype }}"
-    state: absent_from_fstab
+- name: Remove each verified SMB share
+  ansible.builtin.include_tasks: remove_verified_share.yml
+  vars:
+    share_target: "{{ mount_point }}/{{ smb_share.mount_name }}"
+    share_source: "{{ smb_share.smb_share }}"
+    share_types: [cifs]
+  loop: "{{ smb_domains | default([]) }}"
+  loop_control:
+    loop_var: smb_share
+    label: "{{ smb_share.mount_name }}"

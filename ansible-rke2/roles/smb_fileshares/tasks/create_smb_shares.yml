@@ -1,33 +1,41 @@
 ---
-# Right now the current use case is as follow:
-# A storage node will mount ALL configured drives from different machines (smb domains) to a directory on a node configured for storage 
-# this will be hosted via NFS to other resources
-# Refer to the Network Storage Protocol Diagram
+- name: Require a supported configure state
+  ansible.builtin.assert:
+    that: (fileshare_mount_state | default('mounted')) in ['mounted', 'present']
+    fail_msg: Use remove_fileshares.yml to unmount shares.
+
 - name: Install cifs-utils package
-  package:
+  ansible.builtin.package:
     name: cifs-utils
     state: present
 
-- name: Create mount directory
-  file:
+- name: Check existing share parent
+  ansible.builtin.stat:
     path: "{{ mount_point }}"
-    state: directory
-    owner: root
-    group: root
-    mode: "0777"
+    follow: false
+  register: share_parent
 
-- name: Ensure mount points exist
-  file:
-    path: "{{ mount_point }}/{{ item.mount_name }}"
-    state: directory
-    mode: "0777"
-  loop: "{{ smb_domains }}"
+- name: Require an existing directory
+  ansible.builtin.assert:
+    that:
+      - mount_point is match('^/[^/]+')
+      - share_parent.stat.isdir | default(false)
+    fail_msg: Prepare the share directory manually.
 
-- name: Mount SMB shares
-  mount:
-    path: "{{ mount_point }}/{{ item.mount_name }}"
-    src: "{{ item.smb_share }}"
-    fstype: cifs
-    opts: "username={{ item.smb_username }},password={{ item.smb_password }},domain={{ item.domain }},vers={{ smb_version }},rw,uid=65534,gid=65534,file_mode=0777,dir_mode=0777,noperm"
-    state: mounted
-  loop: "{{ smb_domains }}"
+- name: Verify the share parent is local storage
+  ansible.builtin.command:
+    argv: [findmnt, -rn, -T, "{{ mount_point }}", -o, FSTYPE]
+  register: parent_fs
+  changed_when: false
+  failed_when: parent_fs.rc != 0 or parent_fs.stdout in ['nfs', 'nfs4', 'cifs', 'smb3']
+
+- name: Configure each SMB mount
+  ansible.builtin.include_tasks: mount_verified_share.yml
+  vars:
+    share_target: "{{ mount_point }}/{{ smb_share.mount_name }}"
+    share_source: "{{ smb_share.smb_share }}"
+    share_types: [cifs]
+  loop: "{{ smb_domains | default([]) }}"
+  loop_control:
+    loop_var: smb_share
+    label: "{{ smb_share.mount_name }}"

@@ -1,0 +1,59 @@
+---
+- name: Validate configured mount name
+  ansible.builtin.assert:
+    that:
+      - smb_share.mount_name is match('^[^/]+$')
+      - smb_share.mount_name not in ['.', '..']
+
+- name: Check existing mountpoint
+  ansible.builtin.stat:
+    path: "{{ share_target }}"
+    follow: false
+  register: smb_target
+
+- name: Require an existing mountpoint
+  ansible.builtin.assert:
+    that: smb_target.stat.isdir | default(false)
+    fail_msg: "Prepare {{ share_target }} manually."
+
+- name: Verify current mount and fstab entry
+  ansible.builtin.include_tasks: check_share.yml
+
+- name: Check unmounted target for existing content
+  ansible.builtin.command:
+    argv: [find, "{{ share_target }}", -mindepth, '1', -maxdepth, '1', -print, -quit]
+  register: smb_target_contents
+  changed_when: false
+  when: share_mounts.results[0].rc == 1
+
+- name: Refuse to cover existing files
+  ansible.builtin.assert:
+    that: smb_target_contents.stdout == ''
+    fail_msg: "Mountpoint is not empty: {{ share_target }}"
+  when: share_mounts.results[0].rc == 1
+
+- name: Mount SMB share without creating a directory
+  ansible.builtin.command:
+    argv:
+      - mount
+      - -t
+      - cifs
+      - -o
+      - "{{ smb_mount_options }}"
+      - "{{ share_source }}"
+      - "{{ share_target }}"
+  vars:
+    smb_mount_options: "username={{ smb_share.smb_username }},password={{ smb_share.smb_password }},domain={{ smb_share.domain }},vers={{ smb_version }},rw,uid=65534,gid=65534,file_mode=0777,dir_mode=0777,noperm"
+  no_log: true
+  when:
+    - (fileshare_mount_state | default('mounted')) == 'mounted'
+    - share_mounts.results[0].rc == 1
+
+- name: Persist SMB share without creating a directory
+  ansible.posix.mount:
+    path: "{{ share_target }}"
+    src: "{{ share_source }}"
+    fstype: cifs
+    opts: "username={{ smb_share.smb_username }},password={{ smb_share.smb_password }},domain={{ smb_share.domain }},vers={{ smb_version }},rw,uid=65534,gid=65534,file_mode=0777,dir_mode=0777,noperm"
+    state: present
+  no_log: true
