@@ -51,8 +51,6 @@
   when: state == 'present'
   
 - import_playbook: deploy_storage.yml
-  vars:
-    nfs_mount_after_deploy: false
   tags:
     - nfs
   when: state == 'present'
@@ -140,13 +138,6 @@
 #       when: state == 'present'
 #       tags:
 #         - immich
-
-# Client mounts are shared by both manual and Argo-managed server deployments.
-- import_playbook: mount_nfs.yml
-  when: state == 'present'
-  tags:
-    - nfs
-    - nfs-clients
 
 - import_playbook: remove_fileshares.yml
   tags:
